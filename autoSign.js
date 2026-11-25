@@ -10,6 +10,12 @@
 // @grant        GM_setValue
 // @grant        GM_getValue
 // @grant        GM_addValueChangeListener
+// @grant        GM_xmlhttpRequest
+// @connect      localhost
+// @connect      127.0.0.1
+// @connect      *.cmcc
+// @connect      *.chinamobile.com
+// @connect      *
 // ==/UserScript==
 
 (function() {
@@ -25,8 +31,42 @@
     const SIGN_PLACEMENT_MODE_KEY = 'autoSignPlacementMode';
     const SIGN_POSITION_TEMPLATES_KEY = 'autoSignPositionTemplates';
     const ACTIVE_SIGN_TEMPLATE_KEY = 'autoSignActivePositionTemplate';
+    const SURVEY_KEYWORDS_KEY = 'autoSignSurveyKeywords';
+    const SURVEY_PROMPT_CHOICE_KEY = 'autoSignSurveyPromptChoice';
+    const SURVEY_REMEMBER_CHOICE_KEY = 'autoSignSurveyRememberChoice';
+    const SURVEY_SUPPRESS_SESSION_KEY = 'autoSignSurveySuppressPromptSession';
+    const AI_VISION_BASE_URL_KEY = 'autoSignAiVisionBaseUrl';
+    const AI_VISION_MODEL_KEY = 'autoSignAiVisionModel';
+    const AI_VISION_API_KEY_KEY = 'autoSignAiVisionApiKey';
+    const AI_VISION_STAMP_HINT_KEY = 'autoSignAiVisionStampHint';
+    const AI_VISION_MIN_CONFIDENCE_KEY = 'autoSignAiVisionMinConfidence';
+    const AI_VISION_TIMEOUT_MS_KEY = 'autoSignAiVisionTimeoutMs';
+    const AI_VISION_CAPABILITY_CACHE_KEY = 'autoSignAiVisionCapabilityCache';
+    const SIGN_AUDIT_LEDGER_KEY = 'autoSignAuditLedger';
     const LOCAL_SIGNED_FILE_ATTR = 'data-auto-sign-locally-signed';
     const ENTRY_FLOW_READY_TIMEOUT = 120000;
+    const DEFAULT_SURVEY_KEYWORDS = Object.freeze(['勘察报告', '岩土工程勘察', '工程勘察', '勘察']);
+    const DEFAULT_AI_VISION_MODEL = 'deepseek-v4.1-flash';
+    const DEFAULT_AI_VISION_MIN_CONFIDENCE = 0.75;
+    const DEFAULT_AI_VISION_TIMEOUT_MS = 20000;
+    const DEFAULT_AI_VISION_STAMP_HINT = '勘察项目负责人签字/盖章栏（空白签章格中心）';
+    const AI_VISION_PROBE_CODE = 'SIGN-OK-41';
+    const AI_VISION_CAPABILITY_STATUS = Object.freeze({
+        AVAILABLE: 'available',
+        UNAVAILABLE: 'unavailable',
+        UNCONFIGURED: 'unconfigured'
+    });
+    const SURVEY_PROMPT_CHOICES = Object.freeze({
+        ASK: 'ask',
+        AI: 'ai',
+        MANUAL: 'manual',
+        DISMISS: 'dismiss'
+    });
+    const LEDGER_FINAL_SOURCES = Object.freeze({
+        AI: 'AI',
+        ANCHOR: '锚点',
+        MANUAL: '手动'
+    });
     const AUTO_SIGN_STATES = Object.freeze({
         IDLE: 'idle',
         RUNNING: 'running',
@@ -53,6 +93,7 @@
         fileListItem: 'ul.tempList li.flex',
         pendingStatus: '.status-box.status-pending',
         fileTitle: '.tem-title',
+        formMainTitle: '.form-title, .doc-title, .file-title, .pdf-title, .seal-title, .header-title, [data-doc-title], [data-form-title], h1, h2, .el-page-header__content, .el-breadcrumb__item:last-child',
         signatureCanvas: 'canvas.canvasstyle',
         signatureCanvasBox: '.canvasbox',
         signaturePage: '.cans',
@@ -781,6 +822,2463 @@
         return true;
     }
 
+    // ==================== 勘察报告 AI 视觉定位（内网 V4.1 flash） ====================
+    let activeSurveyModalResolver = null;
+
+    function parseSurveyKeywordsInput(raw) {
+        if (Array.isArray(raw)) {
+            return Array.from(new Set(raw.map(item => String(item || '').trim()).filter(Boolean)));
+        }
+        return Array.from(new Set(
+            String(raw || '')
+                .split(/[,，;；\r\n]+/)
+                .map(item => item.trim())
+                .filter(Boolean)
+        ));
+    }
+
+    function getSurveyReportKeywords() {
+        let raw = null;
+        try { raw = GM_getValue && GM_getValue(SURVEY_KEYWORDS_KEY); } catch (e) {}
+        if (raw === undefined || raw === null || raw === '') {
+            raw = localStorage.getItem(SURVEY_KEYWORDS_KEY);
+        }
+        if (typeof raw === 'string' && raw.trim().startsWith('[')) {
+            try { raw = JSON.parse(raw); } catch (e) {}
+        }
+        const parsed = parseSurveyKeywordsInput(raw);
+        return parsed.length ? parsed : Array.from(DEFAULT_SURVEY_KEYWORDS);
+    }
+
+    function setSurveyReportKeywords(raw) {
+        const parsed = parseSurveyKeywordsInput(raw);
+        const normalized = parsed.length ? parsed : Array.from(DEFAULT_SURVEY_KEYWORDS);
+        try { GM_setValue && GM_setValue(SURVEY_KEYWORDS_KEY, normalized); } catch (e) {}
+        localStorage.setItem(SURVEY_KEYWORDS_KEY, JSON.stringify(normalized));
+        return normalized;
+    }
+
+    function getSurveyPromptRememberChoice() {
+        let raw = null;
+        try { raw = GM_getValue && GM_getValue(SURVEY_REMEMBER_CHOICE_KEY); } catch (e) {}
+        if (raw === undefined || raw === null) {
+            raw = localStorage.getItem(SURVEY_REMEMBER_CHOICE_KEY);
+        }
+        return raw === true || raw === 'true';
+    }
+
+    function setSurveyPromptRememberChoice(remember) {
+        const normalized = Boolean(remember);
+        try { GM_setValue && GM_setValue(SURVEY_REMEMBER_CHOICE_KEY, normalized); } catch (e) {}
+        localStorage.setItem(SURVEY_REMEMBER_CHOICE_KEY, String(normalized));
+        return normalized;
+    }
+
+    function getSurveyPromptDefaultChoice() {
+        let raw = null;
+        try { raw = GM_getValue && GM_getValue(SURVEY_PROMPT_CHOICE_KEY); } catch (e) {}
+        if (!raw) {
+            raw = localStorage.getItem(SURVEY_PROMPT_CHOICE_KEY);
+        }
+        if ([SURVEY_PROMPT_CHOICES.ASK, SURVEY_PROMPT_CHOICES.AI, SURVEY_PROMPT_CHOICES.MANUAL].includes(raw)) {
+            return raw;
+        }
+        return SURVEY_PROMPT_CHOICES.ASK;
+    }
+
+    function setSurveyPromptDefaultChoice(choice) {
+        const normalized = [SURVEY_PROMPT_CHOICES.ASK, SURVEY_PROMPT_CHOICES.AI, SURVEY_PROMPT_CHOICES.MANUAL].includes(choice)
+            ? choice
+            : SURVEY_PROMPT_CHOICES.ASK;
+        try { GM_setValue && GM_setValue(SURVEY_PROMPT_CHOICE_KEY, normalized); } catch (e) {}
+        localStorage.setItem(SURVEY_PROMPT_CHOICE_KEY, normalized);
+        return normalized;
+    }
+
+    function isSurveyPromptSuppressedThisSession() {
+        try {
+            return sessionStorage.getItem(SURVEY_SUPPRESS_SESSION_KEY) === 'true';
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function setSurveyPromptSuppressedThisSession(suppressed) {
+        try {
+            if (suppressed) {
+                sessionStorage.setItem(SURVEY_SUPPRESS_SESSION_KEY, 'true');
+            } else {
+                sessionStorage.removeItem(SURVEY_SUPPRESS_SESSION_KEY);
+            }
+        } catch (e) {}
+    }
+
+    function normalizeAiBaseUrl(baseUrl) {
+        return String(baseUrl || '').trim().replace(/\/+$/, '');
+    }
+
+    function buildAiChatCompletionsUrl(baseUrl) {
+        const normalized = normalizeAiBaseUrl(baseUrl);
+        if (!normalized) return '';
+        if (/\/chat\/completions$/i.test(normalized)) {
+            return normalized;
+        }
+        return `${normalized}/chat/completions`;
+    }
+
+    function readDualStorageString(key, fallback = '') {
+        let value = null;
+        try { value = GM_getValue && GM_getValue(key); } catch (e) {}
+        if (value === undefined || value === null) {
+            value = localStorage.getItem(key);
+        }
+        if (value === undefined || value === null || value === '') {
+            return fallback;
+        }
+        return String(value);
+    }
+
+    function writeDualStorageValue(key, value) {
+        try { GM_setValue && GM_setValue(key, value); } catch (e) {}
+        localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+    }
+
+    function getAiVisionConfig() {
+        const baseUrl = normalizeAiBaseUrl(readDualStorageString(AI_VISION_BASE_URL_KEY, ''));
+        const model = readDualStorageString(AI_VISION_MODEL_KEY, DEFAULT_AI_VISION_MODEL).trim() || DEFAULT_AI_VISION_MODEL;
+        const apiKey = readDualStorageString(AI_VISION_API_KEY_KEY, '').trim();
+        const stampHint = readDualStorageString(AI_VISION_STAMP_HINT_KEY, DEFAULT_AI_VISION_STAMP_HINT).trim() || DEFAULT_AI_VISION_STAMP_HINT;
+        const rawMinConfidence = Number(readDualStorageString(AI_VISION_MIN_CONFIDENCE_KEY, String(DEFAULT_AI_VISION_MIN_CONFIDENCE)));
+        const minConfidence = Number.isFinite(rawMinConfidence)
+            ? Math.round(clampNumber(rawMinConfidence, 0.5, 0.98) * 100) / 100
+            : DEFAULT_AI_VISION_MIN_CONFIDENCE;
+        const rawTimeoutMs = Number(readDualStorageString(AI_VISION_TIMEOUT_MS_KEY, String(DEFAULT_AI_VISION_TIMEOUT_MS)));
+        const timeoutMs = Number.isFinite(rawTimeoutMs)
+            ? Math.round(clampNumber(rawTimeoutMs, 3000, 60000))
+            : DEFAULT_AI_VISION_TIMEOUT_MS;
+        return { baseUrl, model, apiKey, stampHint, minConfidence, timeoutMs };
+    }
+
+    function setAiVisionConfig(partial = {}) {
+        const current = getAiVisionConfig();
+        const next = {
+            baseUrl: partial.baseUrl !== undefined ? normalizeAiBaseUrl(partial.baseUrl) : current.baseUrl,
+            model: partial.model !== undefined ? (String(partial.model || '').trim() || DEFAULT_AI_VISION_MODEL) : current.model,
+            apiKey: partial.apiKey !== undefined ? String(partial.apiKey || '').trim() : current.apiKey,
+            stampHint: partial.stampHint !== undefined ? (String(partial.stampHint || '').trim() || DEFAULT_AI_VISION_STAMP_HINT) : current.stampHint,
+            minConfidence: partial.minConfidence !== undefined
+                ? Math.round(clampNumber(Number(partial.minConfidence) || DEFAULT_AI_VISION_MIN_CONFIDENCE, 0.5, 0.98) * 100) / 100
+                : current.minConfidence,
+            timeoutMs: partial.timeoutMs !== undefined
+                ? Math.round(clampNumber(Number(partial.timeoutMs) || DEFAULT_AI_VISION_TIMEOUT_MS, 3000, 60000))
+                : current.timeoutMs
+        };
+        writeDualStorageValue(AI_VISION_BASE_URL_KEY, next.baseUrl);
+        writeDualStorageValue(AI_VISION_MODEL_KEY, next.model);
+        writeDualStorageValue(AI_VISION_API_KEY_KEY, next.apiKey);
+        writeDualStorageValue(AI_VISION_STAMP_HINT_KEY, next.stampHint);
+        writeDualStorageValue(AI_VISION_MIN_CONFIDENCE_KEY, String(next.minConfidence));
+        writeDualStorageValue(AI_VISION_TIMEOUT_MS_KEY, String(next.timeoutMs));
+        return next;
+    }
+
+    function computeAiConfigFingerprint(config) {
+        const cfg = config || getAiVisionConfig();
+        const raw = `${normalizeAiBaseUrl(cfg.baseUrl)}|${String(cfg.model || '').trim()}|${String(cfg.apiKey || '').trim()}`;
+        let hash = 2166136261;
+        for (let index = 0; index < raw.length; index += 1) {
+            hash ^= raw.charCodeAt(index);
+            hash = Math.imul(hash, 16777619);
+        }
+        return `cfg-${(hash >>> 0).toString(16).padStart(8, '0')}`;
+    }
+
+    function isPrivateIpv4Host(hostname) {
+        const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname);
+        if (!match) return false;
+        const octets = match.slice(1).map(Number);
+        if (octets.some(octet => octet < 0 || octet > 255)) return false;
+        const [a, b] = octets;
+        if (a === 127 || a === 10 || a === 0) return true;
+        if (a === 192 && b === 168) return true;
+        if (a === 172 && b >= 16 && b <= 31) return true;
+        if (a === 169 && b === 254) return true;
+        if (a === 100 && b >= 64 && b <= 127) return true;
+        return false;
+    }
+
+    function isAllowedIntranetVisionUrl(rawUrl) {
+        const trimmed = normalizeAiBaseUrl(rawUrl);
+        if (!trimmed) {
+            return { allowed: false, code: 'missing_base_url', reason: '未配置 Base URL，请先填写内网视觉模型地址' };
+        }
+        let parsed = null;
+        try {
+            parsed = new URL(trimmed);
+        } catch (e) {
+            return { allowed: false, code: 'invalid_url', reason: 'Base URL 格式无效，请填写以 http:// 或 https:// 开头的完整地址' };
+        }
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return { allowed: false, code: 'invalid_protocol', reason: 'Base URL 仅支持 http:// 或 https:// 协议' };
+        }
+        const hostname = String(parsed.hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+        if (!hostname) {
+            return { allowed: false, code: 'invalid_host', reason: 'Base URL 缺少有效主机地址' };
+        }
+        const blockedPublicSuffixes = [
+            'openai.com', 'deepseek.com', 'aliyuncs.com', 'googleapis.com', 'anthropic.com',
+            'openrouter.ai', 'siliconflow.cn', 'moonshot.cn', 'bigmodel.cn', 'volces.com',
+            'baidubce.com', 'tencentcloudapi.com', 'azure.com', 'amazonaws.com', 'huggingface.co',
+            'groq.com', 'mistral.ai', 'together.xyz', 'perplexity.ai', 'cloudflare.com'
+        ];
+        if (blockedPublicSuffixes.some(suffix => hostname === suffix || hostname.endsWith(`.${suffix}`))) {
+            return {
+                allowed: false,
+                code: 'public_url_blocked',
+                reason: `安全拦截：禁止向公网模型地址（${hostname}）发送文档截图，请使用本机或单位内网地址`
+            };
+        }
+        if (hostname === 'localhost' || hostname === '::1' || isPrivateIpv4Host(hostname)) {
+            return { allowed: true, code: 'ok', reason: '允许本机/私有内网地址' };
+        }
+        const allowedIntranetSuffixes = ['.local', '.internal', '.lan', '.intranet', '.corp', '.localdomain', '.cmcc', '.hq.cmcc', '.chinamobile.com'];
+        if (!hostname.includes('.') || allowedIntranetSuffixes.some(suffix => hostname.endsWith(suffix))) {
+            return { allowed: true, code: 'ok', reason: '允许单位内网域名' };
+        }
+        return {
+            allowed: false,
+            code: 'public_url_blocked',
+            reason: `安全拦截：主机 ${hostname} 不在允许的内网网段或内网域名范围内，禁止将截图传出内网`
+        };
+    }
+
+    function matchSurveyReportKeywords(candidates, keywords) {
+        const keywordList = parseSurveyKeywordsInput(keywords);
+        const effectiveKeywords = (keywordList.length ? keywordList : Array.from(DEFAULT_SURVEY_KEYWORDS))
+            .slice()
+            .sort((left, right) => right.length - left.length);
+        const normalizedCandidates = (Array.isArray(candidates) ? candidates : [])
+            .map(item => {
+                if (typeof item === 'string') {
+                    return { source: 'unknown', text: item.trim() };
+                }
+                return {
+                    source: String(item?.source || 'unknown'),
+                    text: String(item?.text || '').trim()
+                };
+            })
+            .filter(item => item.text.length > 0);
+        const fileName = normalizedCandidates.find(item => item.source === 'file_item')?.text
+            || normalizedCandidates[0]?.text
+            || '未知文件';
+
+        for (const candidate of normalizedCandidates) {
+            const lowerText = candidate.text.toLowerCase();
+            for (const keyword of effectiveKeywords) {
+                if (lowerText.includes(keyword.toLowerCase())) {
+                    return {
+                        isSurveyReport: true,
+                        matchedKeyword: keyword,
+                        matchedSource: candidate.source,
+                        matchedText: candidate.text,
+                        fileName,
+                        sources: normalizedCandidates
+                    };
+                }
+            }
+        }
+        return {
+            isSurveyReport: false,
+            matchedKeyword: '',
+            matchedSource: '',
+            matchedText: '',
+            fileName,
+            sources: normalizedCandidates
+        };
+    }
+
+    function collectCurrentDocumentNameSources() {
+        const sources = [];
+        const pushUnique = (source, text) => {
+            const clean = String(text || '').replace(/\s+/g, ' ').trim();
+            if (!clean) return;
+            if (!sources.some(item => item.source === source && item.text === clean)) {
+                sources.push({ source, text: clean });
+            }
+        };
+
+        const processingFile = getCurrentProcessingFile();
+        if (processingFile) {
+            pushUnique('file_item', getFileItemName(processingFile));
+        }
+
+        const fileItems = Array.from(document.querySelectorAll(SELECTORS.fileListItem));
+        const selectedFile = fileItems.find(file => isFileItemSelected(file));
+        if (selectedFile) {
+            pushUnique('file_item', getFileItemName(selectedFile));
+        } else if (!processingFile) {
+            const firstPending = fileItems.find(file => file.querySelector(SELECTORS.pendingStatus) && !isLocallySignedFile(file));
+            if (firstPending) {
+                pushUnique('file_item', getFileItemName(firstPending));
+            }
+        }
+
+        const headingNodes = Array.from(document.querySelectorAll(SELECTORS.formMainTitle));
+        headingNodes.forEach(node => {
+            if (node.closest('[data-auto-sign-toolbar], [data-auto-sign-settings-panel], [data-auto-sign-survey-prompt], [data-auto-sign-ai-preview-panel], [data-auto-sign-ai-fallback-banner], [data-auto-sign-ledger-modal]')) {
+                return;
+            }
+            if (isElementVisible(node)) {
+                pushUnique('form_heading', node.textContent || '');
+            }
+        });
+
+        pushUnique('document_title', document.title || '');
+        return sources;
+    }
+
+    function detectSurveyReportDocument(keywordsOverride = null) {
+        const keywords = keywordsOverride ? parseSurveyKeywordsInput(keywordsOverride) : getSurveyReportKeywords();
+        const sources = collectCurrentDocumentNameSources();
+        return matchSurveyReportKeywords(sources, keywords);
+    }
+
+    function getAiVisionCapabilityCache() {
+        let raw = null;
+        try { raw = GM_getValue && GM_getValue(AI_VISION_CAPABILITY_CACHE_KEY); } catch (e) {}
+        if (!raw || typeof raw !== 'object') {
+            try { raw = JSON.parse(localStorage.getItem(AI_VISION_CAPABILITY_CACHE_KEY) || 'null'); } catch (e) { raw = null; }
+        }
+        if (!raw || typeof raw !== 'object') return null;
+        if (!Object.values(AI_VISION_CAPABILITY_STATUS).includes(raw.status)) return null;
+        return {
+            status: raw.status,
+            reason: String(raw.reason || ''),
+            checkedAt: Number(raw.checkedAt) || 0,
+            configFingerprint: String(raw.configFingerprint || ''),
+            model: String(raw.model || ''),
+            latencyMs: Number.isFinite(Number(raw.latencyMs)) ? Number(raw.latencyMs) : null,
+            sampleAnswer: String(raw.sampleAnswer || '')
+        };
+    }
+
+    function setAiVisionCapabilityCache(entry) {
+        if (!entry || typeof entry !== 'object') {
+            try { GM_setValue && GM_setValue(AI_VISION_CAPABILITY_CACHE_KEY, null); } catch (e) {}
+            localStorage.removeItem(AI_VISION_CAPABILITY_CACHE_KEY);
+            return null;
+        }
+        const normalized = {
+            status: Object.values(AI_VISION_CAPABILITY_STATUS).includes(entry.status)
+                ? entry.status
+                : AI_VISION_CAPABILITY_STATUS.UNCONFIGURED,
+            reason: String(entry.reason || ''),
+            checkedAt: Number(entry.checkedAt) || Date.now(),
+            configFingerprint: String(entry.configFingerprint || ''),
+            model: String(entry.model || ''),
+            latencyMs: Number.isFinite(Number(entry.latencyMs)) ? Math.round(Number(entry.latencyMs)) : null,
+            sampleAnswer: String(entry.sampleAnswer || '').slice(0, 200)
+        };
+        writeDualStorageValue(AI_VISION_CAPABILITY_CACHE_KEY, normalized);
+        return normalized;
+    }
+
+    function getEffectiveAiVisionCapability(configOverride = null) {
+        const config = configOverride || getAiVisionConfig();
+        if (!config.baseUrl) {
+            return {
+                status: AI_VISION_CAPABILITY_STATUS.UNCONFIGURED,
+                reason: '尚未配置内网 Base URL，请在设置页填写后点击「测试连接 / 检测视觉能力」',
+                checkedAt: 0,
+                model: config.model,
+                latencyMs: null,
+                sampleAnswer: '',
+                stale: false
+            };
+        }
+        const urlCheck = isAllowedIntranetVisionUrl(config.baseUrl);
+        if (!urlCheck.allowed) {
+            return {
+                status: AI_VISION_CAPABILITY_STATUS.UNAVAILABLE,
+                reason: urlCheck.reason,
+                checkedAt: 0,
+                model: config.model,
+                latencyMs: null,
+                sampleAnswer: '',
+                stale: false
+            };
+        }
+        const cache = getAiVisionCapabilityCache();
+        const currentFingerprint = computeAiConfigFingerprint(config);
+        if (!cache) {
+            return {
+                status: AI_VISION_CAPABILITY_STATUS.UNCONFIGURED,
+                reason: '已填写内网配置，尚未检测视觉能力，请点击「测试连接 / 检测视觉能力」',
+                checkedAt: 0,
+                model: config.model,
+                latencyMs: null,
+                sampleAnswer: '',
+                stale: false
+            };
+        }
+        if (cache.configFingerprint !== currentFingerprint) {
+            return {
+                status: AI_VISION_CAPABILITY_STATUS.UNCONFIGURED,
+                reason: '模型地址、模型名或 API Key 已变更，原检测缓存已失效，请重新检测视觉能力',
+                checkedAt: cache.checkedAt,
+                model: config.model,
+                latencyMs: null,
+                sampleAnswer: '',
+                stale: true
+            };
+        }
+        return { ...cache, stale: false };
+    }
+
+    function getCapabilityStatusDisplay(capability) {
+        const cap = capability || getEffectiveAiVisionCapability();
+        if (cap.status === AI_VISION_CAPABILITY_STATUS.AVAILABLE && !cap.stale) {
+            return { label: '可用', bg: '#f0f9eb', border: '#b7eb8f', color: '#237804' };
+        }
+        if (cap.status === AI_VISION_CAPABILITY_STATUS.UNAVAILABLE) {
+            return { label: '不可用', bg: '#fff1f0', border: '#ffa39e', color: '#a8071a' };
+        }
+        return { label: '未配置', bg: '#f5f7fa', border: '#dcdfe6', color: '#606266' };
+    }
+
+    function createVisionProbeImageDataUrl() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 240;
+        canvas.height = 120;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return '';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
+        // 左侧红色圆环印章图形
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(54, 60, 28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#dc2626';
+        ctx.font = 'bold 22px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('章', 54, 61);
+        // 右侧清晰验证码文本
+        ctx.fillStyle = '#111827';
+        ctx.font = 'bold 22px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(AI_VISION_PROBE_CODE, 96, 52);
+        ctx.fillStyle = '#16a34a';
+        ctx.fillRect(96, 72, 24, 18);
+        ctx.fillStyle = '#475569';
+        ctx.font = '12px sans-serif';
+        ctx.fillText('VISION PROBE', 128, 82);
+        return canvas.toDataURL('image/png');
+    }
+
+    function extractJsonObjectFromText(rawText) {
+        const text = String(rawText || '').trim();
+        if (!text) return null;
+        try {
+            const direct = JSON.parse(text);
+            if (direct && typeof direct === 'object') return direct;
+        } catch (e) {}
+        const fencedMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        if (fencedMatch && fencedMatch[1]) {
+            try {
+                const fenced = JSON.parse(fencedMatch[1].trim());
+                if (fenced && typeof fenced === 'object') return fenced;
+            } catch (e) {}
+        }
+        let depth = 0;
+        let startIdx = -1;
+        let inString = false;
+        let escaped = false;
+        for (let i = 0; i < text.length; i += 1) {
+            const ch = text[i];
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (ch === '\\') {
+                    escaped = true;
+                } else if (ch === '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (ch === '"') {
+                inString = true;
+            } else if (ch === '{') {
+                if (depth === 0) startIdx = i;
+                depth += 1;
+            } else if (ch === '}') {
+                depth -= 1;
+                if (depth === 0 && startIdx !== -1) {
+                    const candidate = text.slice(startIdx, i + 1);
+                    try {
+                        const parsed = JSON.parse(candidate);
+                        if (parsed && typeof parsed === 'object') return parsed;
+                    } catch (e) {}
+                    startIdx = -1;
+                }
+            }
+        }
+        return null;
+    }
+
+    function evaluateVisionProbeResponse(rawContent) {
+        const content = String(rawContent || '').trim();
+        if (!content) {
+            return { available: false, reason: '模型返回空内容，无法确认视觉能力', sampleAnswer: '' };
+        }
+        const refusalPattern = /(无法查看图片|不能查看图片|不支持图片|不支持图像|不支持多模态|cannot see (the )?image|unable to view image|text-only|don't have vision|do not support image)/i;
+        if (refusalPattern.test(content)) {
+            return { available: false, reason: '模型回复明确表示不支持图像识别（纯文本模型）', sampleAnswer: content.slice(0, 160) };
+        }
+        const parsed = extractJsonObjectFromText(content);
+        const upperAll = content.toUpperCase();
+        const codeField = String(parsed?.code || parsed?.text || parsed?.recognized_text || '').toUpperCase();
+        const matchedCode = upperAll.includes(AI_VISION_PROBE_CODE)
+            || codeField.includes(AI_VISION_PROBE_CODE)
+            || ((upperAll.includes('SIGN') || codeField.includes('SIGN')) && (upperAll.includes('41') || codeField.includes('41')));
+        const confirmedVisual = parsed?.vision_ok === true
+            || parsed?.has_red_circle === true
+            || /(红|圆|章|red|circle)/i.test(content);
+
+        if (parsed?.vision_ok === false) {
+            return {
+                available: false,
+                reason: `模型主动报告不具备视觉识别能力：${String(parsed?.reason || content).slice(0, 120)}`,
+                sampleAnswer: content.slice(0, 160)
+            };
+        }
+        if (matchedCode && confirmedVisual) {
+            return {
+                available: true,
+                reason: `视觉能力可用：成功识别测试截图验证码（${AI_VISION_PROBE_CODE}）与红色印章图形`,
+                sampleAnswer: content.slice(0, 160)
+            };
+        }
+        if (matchedCode) {
+            return {
+                available: true,
+                reason: `视觉能力可用：成功识别测试截图验证码（${AI_VISION_PROBE_CODE}）`,
+                sampleAnswer: content.slice(0, 160)
+            };
+        }
+        return {
+            available: false,
+            reason: '接口连通但未能识别测试截图中的验证码「SIGN-OK-41」，判定当前模型不具备可靠视觉能力',
+            sampleAnswer: content.slice(0, 160)
+        };
+    }
+
+    function extractAssistantMessageText(responsePayload) {
+        const message = responsePayload?.choices?.[0]?.message;
+        if (!message) return '';
+        if (typeof message.content === 'string') return message.content;
+        if (Array.isArray(message.content)) {
+            return message.content
+                .map(part => (typeof part === 'string' ? part : String(part?.text || '')))
+                .join('\n');
+        }
+        return '';
+    }
+
+    function sendAiVisionChatCompletion(config, messages, timeoutMs = DEFAULT_AI_VISION_TIMEOUT_MS) {
+        const cfg = config || getAiVisionConfig();
+        const urlCheck = isAllowedIntranetVisionUrl(cfg.baseUrl);
+        if (!urlCheck.allowed) {
+            return Promise.resolve({ ok: false, errorCode: urlCheck.code, reason: urlCheck.reason, status: 0 });
+        }
+        const endpoint = buildAiChatCompletionsUrl(cfg.baseUrl);
+        const headers = { 'Content-Type': 'application/json' };
+        if (cfg.apiKey) {
+            headers.Authorization = `Bearer ${cfg.apiKey}`;
+        }
+        const payload = JSON.stringify({
+            model: cfg.model || DEFAULT_AI_VISION_MODEL,
+            temperature: 0,
+            max_tokens: 512,
+            messages
+        });
+        const startedAt = Date.now();
+
+        const mapHttpFailure = (status, responseText) => {
+            let apiMessage = '';
+            try {
+                const errJson = JSON.parse(responseText || '{}');
+                apiMessage = errJson?.error?.message || errJson?.message || '';
+            } catch (e) {}
+            const detail = apiMessage ? `（${String(apiMessage).slice(0, 120)}）` : '';
+            if (status === 401 || status === 403) {
+                return { ok: false, errorCode: 'auth_failed', status, reason: `鉴权失败（HTTP ${status}），请检查 API Key 是否正确${detail}` };
+            }
+            if (status === 404) {
+                return { ok: false, errorCode: 'not_found', status, reason: `接口地址或模型名不存在（HTTP 404），请核对 Base URL 与模型名${detail}` };
+            }
+            if (status === 400 || status === 422) {
+                return { ok: false, errorCode: 'multimodal_unsupported', status, reason: `模型接口拒绝多模态请求（HTTP ${status}），可能不支持图像输入或参数不兼容${detail}` };
+            }
+            if (status >= 500) {
+                return { ok: false, errorCode: 'server_error', status, reason: `内网模型服务异常（HTTP ${status}）${detail}` };
+            }
+            return { ok: false, errorCode: 'http_error', status, reason: `请求失败（HTTP ${status}）${detail}` };
+        };
+
+        if (typeof GM_xmlhttpRequest === 'function') {
+            return new Promise(resolve => {
+                try {
+                    GM_xmlhttpRequest({
+                        method: 'POST',
+                        url: endpoint,
+                        headers,
+                        data: payload,
+                        timeout: timeoutMs,
+                        onload: response => {
+                            const latencyMs = Date.now() - startedAt;
+                            if (response.status >= 200 && response.status < 300) {
+                                try {
+                                    const data = JSON.parse(response.responseText || '{}');
+                                    resolve({
+                                        ok: true,
+                                        status: response.status,
+                                        latencyMs,
+                                        data,
+                                        content: extractAssistantMessageText(data)
+                                    });
+                                } catch (parseError) {
+                                    resolve({ ok: false, errorCode: 'invalid_json', status: response.status, latencyMs, reason: '模型接口返回内容不是合法 JSON' });
+                                }
+                                return;
+                            }
+                            resolve({ ...mapHttpFailure(response.status, response.responseText), latencyMs });
+                        },
+                        ontimeout: () => {
+                            resolve({ ok: false, errorCode: 'timeout', status: 0, latencyMs: Date.now() - startedAt, reason: `请求超时（超过 ${Math.round(timeoutMs / 1000)} 秒），请检查内网服务响应速度` });
+                        },
+                        onerror: () => {
+                            resolve({ ok: false, errorCode: 'network_error', status: 0, latencyMs: Date.now() - startedAt, reason: '无法连接到内网视觉模型服务（网络断开、端口不可达或被拦截）' });
+                        }
+                    });
+                } catch (error) {
+                    resolve({ ok: false, errorCode: 'request_exception', status: 0, latencyMs: Date.now() - startedAt, reason: `发送请求失败：${error?.message || '未知错误'}` });
+                }
+            });
+        }
+
+        return new Promise(resolve => {
+            const controller = typeof AbortController === 'function' ? new AbortController() : null;
+            const timer = setTimeout(() => {
+                try { controller && controller.abort(); } catch (e) {}
+            }, timeoutMs);
+            fetch(endpoint, {
+                method: 'POST',
+                headers,
+                body: payload,
+                signal: controller ? controller.signal : undefined
+            })
+                .then(async response => {
+                    clearTimeout(timer);
+                    const latencyMs = Date.now() - startedAt;
+                    const text = await response.text();
+                    if (response.ok) {
+                        try {
+                            const data = JSON.parse(text || '{}');
+                            resolve({
+                                ok: true,
+                                status: response.status,
+                                latencyMs,
+                                data,
+                                content: extractAssistantMessageText(data)
+                            });
+                        } catch (parseError) {
+                            resolve({ ok: false, errorCode: 'invalid_json', status: response.status, latencyMs, reason: '模型接口返回内容不是合法 JSON' });
+                        }
+                        return;
+                    }
+                    resolve({ ...mapHttpFailure(response.status, text), latencyMs });
+                })
+                .catch(error => {
+                    clearTimeout(timer);
+                    const latencyMs = Date.now() - startedAt;
+                    if (error?.name === 'AbortError') {
+                        resolve({ ok: false, errorCode: 'timeout', status: 0, latencyMs, reason: `请求超时（超过 ${Math.round(timeoutMs / 1000)} 秒），请检查内网服务响应速度` });
+                        return;
+                    }
+                    resolve({ ok: false, errorCode: 'network_error', status: 0, latencyMs, reason: '无法连接到内网视觉模型服务（网络断开、端口不可达或跨域受限）' });
+                });
+        });
+    }
+
+    async function testAiVisionCapability(configOverride = null) {
+        const config = configOverride ? { ...getAiVisionConfig(), ...configOverride } : getAiVisionConfig();
+        const configFingerprint = computeAiConfigFingerprint(config);
+        const urlCheck = isAllowedIntranetVisionUrl(config.baseUrl);
+        if (!urlCheck.allowed) {
+            const result = setAiVisionCapabilityCache({
+                status: urlCheck.code === 'missing_base_url'
+                    ? AI_VISION_CAPABILITY_STATUS.UNCONFIGURED
+                    : AI_VISION_CAPABILITY_STATUS.UNAVAILABLE,
+                reason: urlCheck.reason,
+                checkedAt: Date.now(),
+                configFingerprint,
+                model: config.model,
+                latencyMs: null,
+                sampleAnswer: ''
+            });
+            addAutoSignEvent('ai_vision_capability_test', { status: result.status, code: urlCheck.code, model: config.model }, 'warn');
+            return result;
+        }
+
+        const probeImageDataUrl = createVisionProbeImageDataUrl();
+        if (!probeImageDataUrl) {
+            const result = setAiVisionCapabilityCache({
+                status: AI_VISION_CAPABILITY_STATUS.UNAVAILABLE,
+                reason: '浏览器无法渲染视觉自检测试图（Canvas 不可用）',
+                checkedAt: Date.now(),
+                configFingerprint,
+                model: config.model,
+                latencyMs: null,
+                sampleAnswer: ''
+            });
+            return result;
+        }
+
+        const messages = [
+            {
+                role: 'user',
+                content: [
+                    {
+                        type: 'text',
+                        text: `这是一张视觉能力自检截图。请识别图中的英文字母数字验证码以及左侧红色圆形图形，仅输出严格 JSON：{"vision_ok": true, "code": "识别出的验证码", "has_red_circle": true}`
+                    },
+                    {
+                        type: 'image_url',
+                        image_url: { url: probeImageDataUrl }
+                    }
+                ]
+            }
+        ];
+
+        const response = await sendAiVisionChatCompletion(config, messages, Math.min(config.timeoutMs, 15000));
+        if (!response.ok) {
+            const result = setAiVisionCapabilityCache({
+                status: AI_VISION_CAPABILITY_STATUS.UNAVAILABLE,
+                reason: response.reason,
+                checkedAt: Date.now(),
+                configFingerprint,
+                model: config.model,
+                latencyMs: response.latencyMs,
+                sampleAnswer: ''
+            });
+            addAutoSignEvent('ai_vision_capability_test', {
+                status: result.status,
+                errorCode: response.errorCode,
+                model: config.model,
+                latencyMs: response.latencyMs
+            }, 'warn');
+            return result;
+        }
+
+        const evaluation = evaluateVisionProbeResponse(response.content);
+        const result = setAiVisionCapabilityCache({
+            status: evaluation.available ? AI_VISION_CAPABILITY_STATUS.AVAILABLE : AI_VISION_CAPABILITY_STATUS.UNAVAILABLE,
+            reason: evaluation.reason,
+            checkedAt: Date.now(),
+            configFingerprint,
+            model: config.model,
+            latencyMs: response.latencyMs,
+            sampleAnswer: evaluation.sampleAnswer
+        });
+        addAutoSignEvent('ai_vision_capability_test', {
+            status: result.status,
+            model: config.model,
+            latencyMs: response.latencyMs
+        }, evaluation.available ? 'info' : 'warn');
+        return result;
+    }
+
+    function canInvokeSurveyAiVision({ detection, userChoice, capability, config }) {
+        if (!detection || !detection.isSurveyReport) {
+            return { allowed: false, reasonCode: 'not_survey_report', reason: '当前文件未命中勘察报告关键词，维持原签章流程' };
+        }
+        if (userChoice !== SURVEY_PROMPT_CHOICES.AI) {
+            return { allowed: false, reasonCode: 'user_not_selected_ai', reason: '用户未选择 AI 视觉定位' };
+        }
+        const effectiveConfig = config || getAiVisionConfig();
+        const urlCheck = isAllowedIntranetVisionUrl(effectiveConfig.baseUrl);
+        if (!urlCheck.allowed) {
+            return { allowed: false, reasonCode: urlCheck.code, reason: urlCheck.reason };
+        }
+        const effectiveCapability = capability || getEffectiveAiVisionCapability(effectiveConfig);
+        if (effectiveCapability.status !== AI_VISION_CAPABILITY_STATUS.AVAILABLE || effectiveCapability.stale) {
+            return {
+                allowed: false,
+                reasonCode: 'vision_capability_unavailable',
+                reason: effectiveCapability.reason || '视觉能力尚未确认可用，请先在设置页执行「测试连接 / 检测视觉能力」'
+            };
+        }
+        return { allowed: true, reasonCode: 'allowed', reason: '满足勘察报告 AI 视觉定位三项前置条件' };
+    }
+
+    function pickSurveyTargetPageBox() {
+        const boxes = getSignaturePageBoxes();
+        if (!boxes.length) {
+            const fallbackCanvas = document.querySelector(SELECTORS.signatureCanvas);
+            if (!fallbackCanvas) return null;
+            const fallbackBox = fallbackCanvas.closest(SELECTORS.signatureCanvasBox) || fallbackCanvas.parentElement || document.body;
+            return { canvasBox: fallbackBox, canvas: fallbackCanvas, pageNumber: 1, totalPages: 1 };
+        }
+        let bestIndex = 0;
+        let bestVisibleArea = -1;
+        const viewportHeight = window.innerHeight || 900;
+        boxes.forEach((box, index) => {
+            const rect = box.getBoundingClientRect();
+            const visibleTop = Math.max(0, rect.top);
+            const visibleBottom = Math.min(viewportHeight, rect.bottom);
+            const visibleHeight = Math.max(0, visibleBottom - visibleTop);
+            const visibleArea = visibleHeight * Math.max(0, rect.width);
+            if (visibleArea > bestVisibleArea) {
+                bestVisibleArea = visibleArea;
+                bestIndex = index;
+            }
+        });
+        const canvasBox = boxes[bestIndex];
+        const canvas = canvasBox.querySelector(SELECTORS.signatureCanvas);
+        if (!canvas) return null;
+        return { canvasBox, canvas, pageNumber: bestIndex + 1, totalPages: boxes.length };
+    }
+
+    function captureFormRegionScreenshot(targetCanvas, targetCanvasBox, pageNumber = 1, totalPages = 1) {
+        if (!targetCanvas || !targetCanvas.width || !targetCanvas.height) {
+            return { ok: false, reasonCode: 'missing_canvas', reason: '未找到可用的表单签章画布' };
+        }
+        const cssRect = targetCanvas.getBoundingClientRect();
+        if (cssRect.width <= 0 || cssRect.height <= 0) {
+            return { ok: false, reasonCode: 'hidden_canvas', reason: '签章画布当前不可见，无法截取区域图像' };
+        }
+        const dprX = targetCanvas.width / cssRect.width;
+        const dprY = targetCanvas.height / cssRect.height;
+        const effectiveDpr = Math.max(dprX, dprY, window.devicePixelRatio || 1);
+        const maxSide = 1600;
+        const scale = Math.min(1, maxSide / Math.max(targetCanvas.width, targetCanvas.height));
+        const outputWidth = Math.max(1, Math.round(targetCanvas.width * scale));
+        const outputHeight = Math.max(1, Math.round(targetCanvas.height * scale));
+
+        const offscreen = document.createElement('canvas');
+        offscreen.width = outputWidth;
+        offscreen.height = outputHeight;
+        const ctx = offscreen.getContext('2d');
+        if (!ctx) {
+            return { ok: false, reasonCode: 'no_2d_context', reason: '浏览器无法初始化离屏绘图上下文' };
+        }
+
+        const existingOverlays = [];
+        try {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, outputWidth, outputHeight);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(targetCanvas, 0, 0, outputWidth, outputHeight);
+
+            const overlayScope = targetCanvasBox || targetCanvas.parentElement || document;
+            const overlays = Array.from(overlayScope.querySelectorAll(SELECTORS.signatureOverlay)).filter(el => {
+                return isElementVisible(el) && !el.hasAttribute('data-auto-sign-ai-preview-overlay');
+            });
+
+            overlays.forEach(overlay => {
+                const oRect = overlay.getBoundingClientRect();
+                const leftRatio = (oRect.left - cssRect.left) / cssRect.width;
+                const topRatio = (oRect.top - cssRect.top) / cssRect.height;
+                const widthRatio = oRect.width / cssRect.width;
+                const heightRatio = oRect.height / cssRect.height;
+                if (widthRatio <= 0 || heightRatio <= 0) return;
+                existingOverlays.push({
+                    leftRatio,
+                    topRatio,
+                    widthRatio,
+                    heightRatio,
+                    centerX: leftRatio + widthRatio / 2,
+                    centerY: topRatio + heightRatio / 2,
+                    text: (overlay.textContent || '').trim().slice(0, 40)
+                });
+
+                const drawX = leftRatio * outputWidth;
+                const drawY = topRatio * outputHeight;
+                const drawW = widthRatio * outputWidth;
+                const drawH = heightRatio * outputHeight;
+                const img = overlay.querySelector('img');
+                let drewImage = false;
+                if (img && img.complete && img.naturalWidth > 0) {
+                    try {
+                        ctx.drawImage(img, drawX, drawY, drawW, drawH);
+                        drewImage = true;
+                    } catch (e) {}
+                }
+                if (!drewImage) {
+                    const style = window.getComputedStyle(overlay);
+                    const isCircular = String(style.borderRadius || '').includes('50%') || Math.abs(drawW - drawH) < 12;
+                    ctx.save();
+                    ctx.strokeStyle = '#dc2626';
+                    ctx.lineWidth = Math.max(2, Math.round(outputWidth / 320));
+                    ctx.fillStyle = 'rgba(220, 38, 38, 0.14)';
+                    if (isCircular) {
+                        const r = Math.min(drawW, drawH) / 2;
+                        ctx.beginPath();
+                        ctx.arc(drawX + drawW / 2, drawY + drawH / 2, Math.max(4, r), 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.stroke();
+                    } else {
+                        ctx.fillRect(drawX, drawY, drawW, drawH);
+                        ctx.strokeRect(drawX, drawY, drawW, drawH);
+                    }
+                    ctx.restore();
+                }
+            });
+
+            const dataUrl = offscreen.toDataURL('image/png');
+            return {
+                ok: true,
+                dataUrl,
+                imageWidth: outputWidth,
+                imageHeight: outputHeight,
+                cssRect: { left: cssRect.left, top: cssRect.top, width: cssRect.width, height: cssRect.height },
+                dpr: Math.round(effectiveDpr * 100) / 100,
+                pageNumber,
+                totalPages,
+                existingOverlays
+            };
+        } catch (error) {
+            return {
+                ok: false,
+                reasonCode: 'canvas_tainted',
+                reason: `表单画布截图导出失败（可能受跨域限制）：${error?.message || 'SecurityError'}`
+            };
+        }
+    }
+
+    function collectPageTextContext(detection, targetCanvasBox) {
+        const config = getAiVisionConfig();
+        const moduleEl = document.querySelector(SELECTORS.signatureModule);
+        const moduleText = [
+            moduleEl?.textContent,
+            moduleEl?.getAttribute('title'),
+            moduleEl?.querySelector('img')?.getAttribute('alt')
+        ]
+            .map(item => String(item || '').replace(/\s+/g, ' ').trim())
+            .filter(Boolean)
+            .join(' / ');
+
+        const headingTexts = (detection?.sources || [])
+            .map(item => `[${item.source}] ${item.text}`)
+            .slice(0, 6);
+
+        const nearbyTexts = [];
+        const scope = targetCanvasBox?.parentElement || document.body;
+        if (scope) {
+            const textNodes = Array.from(scope.querySelectorAll('.form-meta, .sign-hint, .seal-info, [data-page-text-context], h1, h2, h3, caption, th, td, label'));
+            for (const node of textNodes) {
+                if (node.closest('[data-auto-sign-toolbar], [data-auto-sign-settings-panel], [data-auto-sign-survey-prompt], [data-auto-sign-ai-preview-panel], [data-auto-sign-ai-fallback-banner], [data-auto-sign-ledger-modal]')) {
+                    continue;
+                }
+                const txt = String(node.textContent || '').replace(/\s+/g, ' ').trim();
+                if (txt && txt.length <= 120 && !nearbyTexts.includes(txt)) {
+                    nearbyTexts.push(txt);
+                }
+                if (nearbyTexts.join(' | ').length >= 360) break;
+            }
+        }
+
+        return {
+            fileName: detection?.fileName || '勘察报告',
+            matchedKeyword: detection?.matchedKeyword || '',
+            stampName: moduleText || '当前电子签章/执业印章',
+            stampSlotHint: config.stampHint || DEFAULT_AI_VISION_STAMP_HINT,
+            headings: headingTexts,
+            pageSnippet: nearbyTexts.join(' | ').slice(0, 400)
+        };
+    }
+
+    function buildSurveyVisionLocatePrompt(context, pageNumber = 1, totalPages = 1) {
+        return [
+            {
+                role: 'system',
+                content: '你是工程电子签章视觉定位助手。请根据给定的勘察报告表单截图与签署要求，精准判断应落章的空白栏位中心点归一化坐标，并严格检查目标位置是否已有印章/签名或是否会遮挡关键文字字段。只输出严格 JSON，不要输出多余说明。'
+            },
+            {
+                role: 'user',
+                content: [
+                    {
+                        type: 'text',
+                        text: [
+                            `文件名称：${context.fileName}`,
+                            `当前页码：第 ${pageNumber} / ${totalPages} 页`,
+                            `需要盖的章：${context.stampName}`,
+                            `目标签署栏位要求：${context.stampSlotHint}`,
+                            context.headings?.length ? `表单标题来源：${context.headings.join('；')}` : '',
+                            context.pageSnippet ? `页面文字上下文：${context.pageSnippet}` : '',
+                            '请返回严格 JSON 格式（坐标系以整张截图左上角为 (0,0)、右下角为 (1,1) 的归一化坐标）：',
+                            '{"x": 0.72, "y": 0.65, "coord_space": "normalized_0_1", "confidence": 0.92, "target_slot": "命中的签字/盖章栏名称", "reason": "简明定位理由", "occludes_key_field": false, "existing_stamp_detected": false}',
+                            '安全规则：如果目标栏位已有印章/签名，请将 existing_stamp_detected 设为 true；如果该位置会压盖正文、数字、日期或关键字段，请将 occludes_key_field 设为 true；如果无法确定准确栏位，请给出低置信度（<0.5）。'
+                        ].filter(Boolean).join('\n')
+                    },
+                    {
+                        type: 'image_url',
+                        image_url: { url: context.imageDataUrl }
+                    }
+                ]
+            }
+        ];
+    }
+
+    function normalizeCoordinatePair(rawX, rawY, coordSpace, imageWidth, imageHeight) {
+        const x = Number(rawX);
+        const y = Number(rawY);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+        const space = String(coordSpace || '').toLowerCase();
+        if (space.includes('1000')) {
+            return { xNorm: x / 1000, yNorm: y / 1000, resolvedSpace: 'normalized_0_1000' };
+        }
+        if (space.includes('pixel') || space.includes('px')) {
+            if (!imageWidth || !imageHeight) return null;
+            return { xNorm: x / imageWidth, yNorm: y / imageHeight, resolvedSpace: 'pixel' };
+        }
+        if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
+            return { xNorm: x, yNorm: y, resolvedSpace: 'normalized_0_1' };
+        }
+        if (x > 1 || y > 1) {
+            if (x <= 100 && y <= 100 && space.includes('percent')) {
+                return { xNorm: x / 100, yNorm: y / 100, resolvedSpace: 'percent_0_100' };
+            }
+            if (imageWidth && imageHeight && x <= imageWidth && y <= imageHeight && (x > 1000 || y > 1000)) {
+                return { xNorm: x / imageWidth, yNorm: y / imageHeight, resolvedSpace: 'pixel' };
+            }
+            if (x <= 1000 && y <= 1000) {
+                return { xNorm: x / 1000, yNorm: y / 1000, resolvedSpace: 'normalized_0_1000' };
+            }
+            if (imageWidth && imageHeight && x <= imageWidth && y <= imageHeight) {
+                return { xNorm: x / imageWidth, yNorm: y / imageHeight, resolvedSpace: 'pixel' };
+            }
+        }
+        return null;
+    }
+
+    function parseVisionLocateResponse(rawContent, imageWidth = 1000, imageHeight = 1400) {
+        const obj = typeof rawContent === 'object' && rawContent !== null
+            ? rawContent
+            : extractJsonObjectFromText(rawContent);
+        if (!obj || typeof obj !== 'object') {
+            return { ok: false, errorCode: 'unparseable_response', reason: '模型返回内容无法解析为合法 JSON 定位结果' };
+        }
+
+        let rawX = obj.x ?? obj.center_x ?? obj.cx;
+        let rawY = obj.y ?? obj.center_y ?? obj.cy;
+        if ((rawX === undefined || rawY === undefined) && Array.isArray(obj.center) && obj.center.length >= 2) {
+            [rawX, rawY] = obj.center;
+        } else if ((rawX === undefined || rawY === undefined) && obj.center && typeof obj.center === 'object') {
+            rawX = obj.center.x;
+            rawY = obj.center.y;
+        } else if ((rawX === undefined || rawY === undefined) && Array.isArray(obj.bbox) && obj.bbox.length >= 4) {
+            rawX = (Number(obj.bbox[0]) + Number(obj.bbox[2])) / 2;
+            rawY = (Number(obj.bbox[1]) + Number(obj.bbox[3])) / 2;
+        }
+
+        const normalized = normalizeCoordinatePair(rawX, rawY, obj.coord_space || obj.coordinate_space, imageWidth, imageHeight);
+        if (!normalized) {
+            return { ok: false, errorCode: 'invalid_coordinates', reason: '模型未返回有效的落章中心点坐标' };
+        }
+        if (normalized.xNorm < 0.02 || normalized.xNorm > 0.98 || normalized.yNorm < 0.02 || normalized.yNorm > 0.98) {
+            return { ok: false, errorCode: 'out_of_bounds', reason: `模型返回坐标超出安全页面范围（x=${normalized.xNorm.toFixed(3)}, y=${normalized.yNorm.toFixed(3)}）` };
+        }
+
+        let confidence = Number(obj.confidence ?? obj.score);
+        if (!Number.isFinite(confidence)) {
+            return { ok: false, errorCode: 'missing_confidence', reason: '模型返回结果缺少有效的置信度字段（confidence）' };
+        }
+        if (confidence > 1 && confidence <= 100) {
+            confidence = confidence / 100;
+        }
+        confidence = clampNumber(confidence, 0, 1);
+
+        return {
+            ok: true,
+            xNorm: Math.round(normalized.xNorm * 10000) / 10000,
+            yNorm: Math.round(normalized.yNorm * 10000) / 10000,
+            resolvedSpace: normalized.resolvedSpace,
+            confidence: Math.round(confidence * 1000) / 1000,
+            reason: String(obj.reason || obj.explanation || '视觉模型已定位空白签章栏位').trim(),
+            targetSlot: String(obj.target_slot || obj.slot || '').trim(),
+            occludesKeyField: Boolean(obj.occludes_key_field ?? obj.occludes_text ?? obj.overlap_text),
+            existingStampDetected: Boolean(obj.existing_stamp_detected ?? obj.has_existing_stamp ?? obj.already_signed)
+        };
+    }
+
+    function convertNormalizedToPageCoords(xNorm, yNorm, cssRect) {
+        const clampedX = clampNumber(xNorm, 0.02, 0.98);
+        const clampedY = clampNumber(yNorm, 0.02, 0.98);
+        return {
+            clientX: cssRect.left + clampedX * cssRect.width,
+            clientY: cssRect.top + clampedY * cssRect.height,
+            offsetX: clampedX * cssRect.width,
+            offsetY: clampedY * cssRect.height
+        };
+    }
+
+    function inspectTargetRegionLocally(canvas, canvasBox, xNorm, yNorm, existingOverlays = []) {
+        const stampHalfW = 0.055;
+        const stampHalfH = 0.038;
+        const hitOverlay = (existingOverlays || []).find(overlay => {
+            const overlapX = Math.min(xNorm + stampHalfW, overlay.leftRatio + overlay.widthRatio)
+                - Math.max(xNorm - stampHalfW, overlay.leftRatio);
+            const overlapY = Math.min(yNorm + stampHalfH, overlay.topRatio + overlay.heightRatio)
+                - Math.max(yNorm - stampHalfH, overlay.topRatio);
+            return overlapX > 0.01 && overlapY > 0.01;
+        });
+        if (hitOverlay) {
+            return {
+                safe: false,
+                existingStampDetected: true,
+                occludesKeyField: false,
+                redPixelRatio: 0,
+                textInkRatio: 0,
+                reason: '本地复核发现目标位置已存在签章覆盖层，禁止重复落章'
+            };
+        }
+
+        const thumbnail = readCanvasThumbnail(canvas, 480);
+        if (!thumbnail) {
+            return {
+                safe: true,
+                existingStampDetected: false,
+                occludesKeyField: false,
+                redPixelRatio: 0,
+                textInkRatio: 0,
+                reason: '未检测到本地冲突'
+            };
+        }
+
+        const startX = Math.max(0, Math.floor((xNorm - stampHalfW) * thumbnail.width));
+        const endX = Math.min(thumbnail.width - 1, Math.ceil((xNorm + stampHalfW) * thumbnail.width));
+        const startY = Math.max(0, Math.floor((yNorm - stampHalfH) * thumbnail.height));
+        const endY = Math.min(thumbnail.height - 1, Math.ceil((yNorm + stampHalfH) * thumbnail.height));
+        let totalPixels = 0;
+        let redPixels = 0;
+        let darkTextPixels = 0;
+
+        for (let py = startY; py <= endY; py += 1) {
+            for (let px = startX; px <= endX; px += 1) {
+                const idx = (py * thumbnail.width + px) * 4;
+                const r = thumbnail.data[idx];
+                const g = thumbnail.data[idx + 1];
+                const b = thumbnail.data[idx + 2];
+                totalPixels += 1;
+                const isRedSealPixel = r > 150 && (r - g) > 45 && (r - b) > 45;
+                if (isRedSealPixel) {
+                    redPixels += 1;
+                } else {
+                    const brightness = r * 0.299 + g * 0.587 + b * 0.114;
+                    if (brightness < 145) {
+                        darkTextPixels += 1;
+                    }
+                }
+            }
+        }
+
+        const redPixelRatio = totalPixels > 0 ? redPixels / totalPixels : 0;
+        const textInkRatio = totalPixels > 0 ? darkTextPixels / totalPixels : 0;
+        if (redPixelRatio > 0.035) {
+            return {
+                safe: false,
+                existingStampDetected: true,
+                occludesKeyField: false,
+                redPixelRatio: Math.round(redPixelRatio * 1000) / 1000,
+                textInkRatio: Math.round(textInkRatio * 1000) / 1000,
+                reason: `本地像素复核检测到目标区域已有红色印章（红像素占比 ${(redPixelRatio * 100).toFixed(1)}%），禁止重复落章`
+            };
+        }
+        if (textInkRatio > 0.14) {
+            return {
+                safe: false,
+                existingStampDetected: false,
+                occludesKeyField: true,
+                redPixelRatio: Math.round(redPixelRatio * 1000) / 1000,
+                textInkRatio: Math.round(textInkRatio * 1000) / 1000,
+                reason: `本地像素复核检测到目标区域文字墨迹过密（占比 ${(textInkRatio * 100).toFixed(1)}%），疑似遮挡关键字段`
+            };
+        }
+        return {
+            safe: true,
+            existingStampDetected: false,
+            occludesKeyField: false,
+            redPixelRatio: Math.round(redPixelRatio * 1000) / 1000,
+            textInkRatio: Math.round(textInkRatio * 1000) / 1000,
+            reason: '本地像素与覆盖层预检通过（无已有印章、无明显压字）'
+        };
+    }
+
+    function evaluateSurveyVisionSafety(parsedResult, localCheck, minConfidence = DEFAULT_AI_VISION_MIN_CONFIDENCE) {
+        if (!parsedResult || !parsedResult.ok) {
+            return {
+                safe: false,
+                code: parsedResult?.errorCode || 'unparseable_response',
+                reason: parsedResult?.reason || '模型返回结果不可解析'
+            };
+        }
+        if (parsedResult.existingStampDetected) {
+            return {
+                safe: false,
+                code: 'existing_stamp_detected',
+                reason: `模型检测到目标栏位已有印章或已签署（${parsedResult.reason}），禁止自动落章`
+            };
+        }
+        if (parsedResult.occludesKeyField) {
+            return {
+                safe: false,
+                code: 'occludes_key_field',
+                reason: `模型检测到落章位置可能遮挡关键字段（${parsedResult.reason}），禁止自动落章`
+            };
+        }
+        if (parsedResult.confidence < minConfidence) {
+            return {
+                safe: false,
+                code: 'low_confidence',
+                reason: `模型置信度过低（${Math.round(parsedResult.confidence * 100)}% < 安全阈值 ${Math.round(minConfidence * 100)}%），宁停勿误`
+            };
+        }
+        if (localCheck && !localCheck.safe) {
+            return {
+                safe: false,
+                code: localCheck.existingStampDetected ? 'local_existing_stamp' : 'local_occludes_key_field',
+                reason: localCheck.reason
+            };
+        }
+        return { safe: true, code: 'safe', reason: '安全校验通过' };
+    }
+
+    async function tryDeterministicAnchorFallback() {
+        const template = getActiveSignPositionTemplate();
+        if (!template || !template.visualAnchor) {
+            return { available: false, reason: '未配置可用的表格视觉锚点模板' };
+        }
+        const pages = getSignaturePageBoxes();
+        if (!pages.length) {
+            return { available: false, reason: '未检测到可扫描的表单页面' };
+        }
+        const visualMatch = await findVisualAnchorAcrossPages(pages, template);
+        if (!visualMatch?.matched) {
+            return {
+                available: false,
+                reason: visualMatch?.reason === 'ambiguous'
+                    ? `表格锚点模板“${template.name}”存在多个近似候选`
+                    : `表格锚点模板“${template.name}”未能匹配当前页表格`
+            };
+        }
+        return {
+            available: true,
+            template,
+            match: visualMatch,
+            pageNumber: visualMatch.pageNumber,
+            totalPages: pages.length
+        };
+    }
+
+    // ==================== 本地签章台账留痕 ====================
+    function getSignAuditLedger() {
+        let raw = null;
+        try { raw = GM_getValue && GM_getValue(SIGN_AUDIT_LEDGER_KEY); } catch (e) {}
+        if (!Array.isArray(raw)) {
+            try { raw = JSON.parse(localStorage.getItem(SIGN_AUDIT_LEDGER_KEY) || '[]'); } catch (e) { raw = []; }
+        }
+        return Array.isArray(raw) ? raw : [];
+    }
+
+    function appendSignAuditLedger(entry = {}) {
+        const list = getSignAuditLedger();
+        const now = Date.now();
+        const record = {
+            id: `ledger-${now}-${Math.random().toString(36).slice(2, 7)}`,
+            timestamp: new Date(now).toLocaleString(),
+            createdAt: now,
+            fileName: String(entry.fileName || '未知文件').slice(0, 160),
+            documentCategory: String(entry.documentCategory || 'survey_report'),
+            matchedKeyword: String(entry.matchedKeyword || ''),
+            modelName: String(entry.modelName || getAiVisionConfig().model || DEFAULT_AI_VISION_MODEL),
+            aiStatus: String(entry.aiStatus || 'fallback'),
+            confidence: (entry.confidence !== null && entry.confidence !== undefined && entry.confidence !== '' && Number.isFinite(Number(entry.confidence)))
+                ? Math.round(Number(entry.confidence) * 1000) / 1000
+                : null,
+            finalSource: String(entry.finalSource || LEDGER_FINAL_SOURCES.MANUAL),
+            position: entry.position || null,
+            reason: String(entry.reason || '').slice(0, 240),
+            fallbackReason: String(entry.fallbackReason || '').slice(0, 240),
+            proofreadStatus: String(entry.proofreadStatus || 'not_run')
+        };
+        const updated = [record, ...list].slice(0, 500);
+        writeDualStorageValue(SIGN_AUDIT_LEDGER_KEY, updated);
+        addAutoSignEvent('sign_audit_ledger_record', {
+            fileName: record.fileName,
+            modelName: record.modelName,
+            aiStatus: record.aiStatus,
+            confidence: record.confidence,
+            finalSource: record.finalSource,
+            fallbackReason: record.fallbackReason
+        }, record.aiStatus === 'success' ? 'info' : 'warn');
+        return record;
+    }
+
+    function getSignAuditLedgerStats(recordsOverride = null) {
+        const list = Array.isArray(recordsOverride) ? recordsOverride : getSignAuditLedger();
+        const total = list.length;
+        const aiSuccess = list.filter(item => item.aiStatus === 'success' && item.finalSource === LEDGER_FINAL_SOURCES.AI).length;
+        const anchorFallback = list.filter(item => item.finalSource === LEDGER_FINAL_SOURCES.ANCHOR).length;
+        const manualCount = list.filter(item => item.finalSource === LEDGER_FINAL_SOURCES.MANUAL).length;
+        const aiFailedOrFallback = list.filter(item => item.aiStatus === 'failed' || item.aiStatus === 'fallback').length;
+        const aiAdoptionRate = total > 0 ? Math.round((aiSuccess / total) * 100) : 0;
+        return { total, aiSuccess, anchorFallback, manualCount, aiFailedOrFallback, aiAdoptionRate };
+    }
+
+    function exportSignAuditLedgerCsv() {
+        try {
+            const list = getSignAuditLedger();
+            const escapeCsv = val => `"${String(val ?? '').replace(/"/g, '""')}"`;
+            const header = ['时间', '文件名', '命中关键词', '模型名', 'AI状态', '置信度', '最终位置来源', '页码', '归一化坐标', '落章校对', '定位理由/回退原因'];
+            const rows = list.map(item => [
+                item.timestamp,
+                item.fileName,
+                item.matchedKeyword,
+                item.modelName,
+                item.aiStatus,
+                item.confidence === null ? '' : `${Math.round(item.confidence * 100)}%`,
+                item.finalSource,
+                item.position?.pageNumber || '',
+                item.position ? `${item.position.xRatio},${item.position.yRatio}` : '',
+                item.proofreadStatus,
+                item.fallbackReason || item.reason
+            ].map(escapeCsv).join(','));
+            const csv = '\ufeff' + [header.map(escapeCsv).join(','), ...rows].join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+            link.href = url;
+            link.download = `autosign-ledger-${stamp}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            setStatus(`签章台账已导出（共 ${list.length} 条）`, 'success');
+        } catch (error) {
+            console.error('导出签章台账失败:', error);
+            setStatus('导出签章台账失败', 'error');
+        }
+    }
+
+    function removeSurveyUiOverlays(cancelPending = false) {
+        if (cancelPending && typeof activeSurveyModalResolver === 'function') {
+            const resolver = activeSurveyModalResolver;
+            activeSurveyModalResolver = null;
+            try { resolver({ cancelled: true }); } catch (e) {}
+        }
+        [
+            'div[data-auto-sign-survey-prompt]',
+            'div[data-auto-sign-ai-preview-overlay]',
+            'div[data-auto-sign-ai-preview-panel]',
+            'div[data-auto-sign-ai-fallback-banner]',
+            'div[data-auto-sign-proofread-warning]',
+            'div[data-auto-sign-ledger-modal]'
+        ].forEach(selector => {
+            document.querySelectorAll(selector).forEach(el => el.remove());
+        });
+    }
+
+    function openSignAuditLedgerModal() {
+        document.querySelector('div[data-auto-sign-ledger-modal]')?.remove();
+        const records = getSignAuditLedger();
+        const stats = getSignAuditLedgerStats(records);
+
+        const backdrop = document.createElement('div');
+        backdrop.setAttribute('data-auto-sign-ledger-modal', 'true');
+        backdrop.style.position = 'fixed';
+        backdrop.style.inset = '0';
+        backdrop.style.zIndex = '10020';
+        backdrop.style.backgroundColor = 'rgba(15, 23, 42, 0.45)';
+        backdrop.style.display = 'flex';
+        backdrop.style.alignItems = 'center';
+        backdrop.style.justifyContent = 'center';
+        backdrop.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+
+        const modal = document.createElement('div');
+        modal.style.width = 'min(860px, 92vw)';
+        modal.style.maxHeight = '82vh';
+        modal.style.display = 'flex';
+        modal.style.flexDirection = 'column';
+        modal.style.backgroundColor = '#fff';
+        modal.style.borderRadius = '10px';
+        modal.style.boxShadow = '0 18px 42px rgba(15, 23, 42, 0.25)';
+        modal.style.overflow = 'hidden';
+
+        const header = document.createElement('div');
+        header.style.display = 'flex';
+        header.style.alignItems = 'center';
+        header.style.justifyContent = 'space-between';
+        header.style.padding = '14px 18px';
+        header.style.borderBottom = '1px solid #e4e7ed';
+        header.innerHTML = `<div><div style="font-size:15px;font-weight:700;color:#1f2d3d;">本地签章台账（AI 定位留痕）</div><div style="font-size:12px;color:#606266;margin-top:4px;">累计 ${stats.total} 条 · AI 成功 ${stats.aiSuccess} 条 · 锚点回退 ${stats.anchorFallback} 条 · 手动 ${stats.manualCount} 条 · AI 采纳率 ${stats.aiAdoptionRate}%</div></div>`;
+
+        const headerActions = document.createElement('div');
+        headerActions.style.display = 'flex';
+        headerActions.style.gap = '8px';
+
+        const exportBtn = document.createElement('button');
+        exportBtn.innerText = '导出 CSV';
+        exportBtn.style.padding = '6px 12px';
+        exportBtn.style.border = '1px solid #409EFF';
+        exportBtn.style.borderRadius = '6px';
+        exportBtn.style.backgroundColor = '#ecf5ff';
+        exportBtn.style.color = '#1677d2';
+        exportBtn.style.fontWeight = '600';
+        exportBtn.style.cursor = 'pointer';
+        exportBtn.onclick = exportSignAuditLedgerCsv;
+
+        const closeBtn = document.createElement('button');
+        closeBtn.innerText = '关闭';
+        closeBtn.style.padding = '6px 12px';
+        closeBtn.style.border = '1px solid #dcdfe6';
+        closeBtn.style.borderRadius = '6px';
+        closeBtn.style.backgroundColor = '#fff';
+        closeBtn.style.color = '#303133';
+        closeBtn.style.cursor = 'pointer';
+        closeBtn.onclick = () => backdrop.remove();
+
+        headerActions.appendChild(exportBtn);
+        headerActions.appendChild(closeBtn);
+        header.appendChild(headerActions);
+
+        const body = document.createElement('div');
+        body.style.padding = '12px 18px';
+        body.style.overflow = 'auto';
+
+        if (!records.length) {
+            body.innerHTML = '<div style="padding:32px;text-align:center;color:#909399;font-size:13px;">暂无勘察报告 AI 签章台账记录</div>';
+        } else {
+            const table = document.createElement('table');
+            table.style.width = '100%';
+            table.style.borderCollapse = 'collapse';
+            table.style.fontSize = '12px';
+            table.innerHTML = `
+                <thead>
+                    <tr style="background:#f5f7fa;color:#303133;text-align:left;">
+                        <th style="padding:8px;border:1px solid #ebeef5;">时间</th>
+                        <th style="padding:8px;border:1px solid #ebeef5;">文件名</th>
+                        <th style="padding:8px;border:1px solid #ebeef5;">模型名</th>
+                        <th style="padding:8px;border:1px solid #ebeef5;">置信度</th>
+                        <th style="padding:8px;border:1px solid #ebeef5;">最终来源</th>
+                        <th style="padding:8px;border:1px solid #ebeef5;">状态与说明</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            `;
+            const tbody = table.querySelector('tbody');
+            records.slice(0, 100).forEach(item => {
+                const tr = document.createElement('tr');
+                const sourceColor = item.finalSource === LEDGER_FINAL_SOURCES.AI
+                    ? '#237804'
+                    : item.finalSource === LEDGER_FINAL_SOURCES.ANCHOR ? '#1677d2' : '#ad6800';
+                const cells = [
+                    item.timestamp,
+                    item.fileName,
+                    item.modelName,
+                    item.confidence === null ? '-' : `${Math.round(item.confidence * 100)}%`,
+                    item.finalSource,
+                    item.fallbackReason || item.reason || item.aiStatus
+                ];
+                cells.forEach((cellVal, idx) => {
+                    const td = document.createElement('td');
+                    td.style.padding = '7px 8px';
+                    td.style.border = '1px solid #ebeef5';
+                    td.style.verticalAlign = 'top';
+                    if (idx === 4) {
+                        td.style.fontWeight = '700';
+                        td.style.color = sourceColor;
+                    }
+                    td.textContent = String(cellVal || '');
+                    tr.appendChild(td);
+                });
+                tbody.appendChild(tr);
+            });
+            body.appendChild(table);
+        }
+
+        modal.appendChild(header);
+        modal.appendChild(body);
+        backdrop.appendChild(modal);
+        backdrop.onclick = event => {
+            if (event.target === backdrop) backdrop.remove();
+        };
+        document.body.appendChild(backdrop);
+    }
+
+    function showSurveyReportPromptDialog(detection, capability) {
+        removeSurveyUiOverlays(true);
+        const capDisplay = getCapabilityStatusDisplay(capability);
+        const currentRemember = getSurveyPromptRememberChoice();
+
+        return new Promise(resolve => {
+            activeSurveyModalResolver = resolve;
+
+            const backdrop = document.createElement('div');
+            backdrop.setAttribute('data-auto-sign-survey-prompt', 'true');
+            backdrop.style.position = 'fixed';
+            backdrop.style.inset = '0';
+            backdrop.style.zIndex = '10010';
+            backdrop.style.backgroundColor = 'rgba(15, 23, 42, 0.42)';
+            backdrop.style.display = 'flex';
+            backdrop.style.alignItems = 'center';
+            backdrop.style.justifyContent = 'center';
+            backdrop.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+
+            const card = document.createElement('div');
+            card.style.width = '420px';
+            card.style.maxWidth = '92vw';
+            card.style.backgroundColor = '#fff';
+            card.style.borderRadius = '10px';
+            card.style.padding = '18px 20px';
+            card.style.boxShadow = '0 18px 40px rgba(15, 23, 42, 0.25)';
+            card.style.color = '#303133';
+
+            const title = document.createElement('div');
+            title.style.fontSize = '15px';
+            title.style.fontWeight = '700';
+            title.style.marginBottom = '10px';
+            title.innerText = '检测到疑似勘察报告';
+
+            const message = document.createElement('div');
+            message.style.fontSize = '13px';
+            message.style.lineHeight = '1.6';
+            message.style.color = '#303133';
+            message.innerText = '检测到疑似勘察报告，是否调用 AI 视觉模型自动定位落章位置？';
+
+            const metaBox = document.createElement('div');
+            metaBox.style.marginTop = '10px';
+            metaBox.style.padding = '9px 10px';
+            metaBox.style.borderRadius = '6px';
+            metaBox.style.backgroundColor = '#f5f7fa';
+            metaBox.style.fontSize = '12px';
+            metaBox.style.lineHeight = '1.55';
+            metaBox.style.color = '#606266';
+
+            const fileLine = document.createElement('div');
+            fileLine.textContent = `当前文件：${detection.fileName}（命中关键词「${detection.matchedKeyword}」）`;
+            const capLine = document.createElement('div');
+            capLine.style.marginTop = '4px';
+            capLine.style.display = 'flex';
+            capLine.style.alignItems = 'center';
+            capLine.style.gap = '6px';
+            const capPill = document.createElement('span');
+            capPill.textContent = `视觉能力：${capDisplay.label}`;
+            capPill.style.padding = '1px 7px';
+            capPill.style.borderRadius = '999px';
+            capPill.style.fontWeight = '700';
+            capPill.style.backgroundColor = capDisplay.bg;
+            capPill.style.border = `1px solid ${capDisplay.border}`;
+            capPill.style.color = capDisplay.color;
+            const capModel = document.createElement('span');
+            capModel.textContent = capability?.model ? `模型：${capability.model}` : '';
+            capLine.appendChild(capPill);
+            capLine.appendChild(capModel);
+            metaBox.appendChild(fileLine);
+            metaBox.appendChild(capLine);
+            if (capability?.status !== AI_VISION_CAPABILITY_STATUS.AVAILABLE || capability?.stale) {
+                const warnNote = document.createElement('div');
+                warnNote.style.marginTop = '5px';
+                warnNote.style.color = '#a8071a';
+                warnNote.textContent = `说明：${capability?.reason || '视觉能力尚未确认可用，如选 AI 定位将触发安全回退'}`;
+                metaBox.appendChild(warnNote);
+            }
+
+            const rememberLabel = document.createElement('label');
+            rememberLabel.style.display = 'flex';
+            rememberLabel.style.alignItems = 'center';
+            rememberLabel.style.gap = '6px';
+            rememberLabel.style.marginTop = '12px';
+            rememberLabel.style.fontSize = '12px';
+            rememberLabel.style.color = '#606266';
+            rememberLabel.style.cursor = 'pointer';
+            const rememberCheckbox = document.createElement('input');
+            rememberCheckbox.type = 'checkbox';
+            rememberCheckbox.checked = currentRemember;
+            rememberCheckbox.setAttribute('data-auto-sign-survey-remember-checkbox', 'true');
+            rememberLabel.appendChild(rememberCheckbox);
+            rememberLabel.appendChild(document.createTextNode('记住我的选择（下次遇到勘察报告自动沿用，可在设置页修改）'));
+
+            const actions = document.createElement('div');
+            actions.style.display = 'grid';
+            actions.style.gridTemplateColumns = '1fr 1fr 1fr';
+            actions.style.gap = '8px';
+            actions.style.marginTop = '14px';
+
+            const finish = choice => {
+                activeSurveyModalResolver = null;
+                backdrop.remove();
+                resolve({ choice, rememberChoice: rememberCheckbox.checked });
+            };
+
+            const makeBtn = (text, choice, primaryStyle) => {
+                const btn = document.createElement('button');
+                btn.setAttribute('data-auto-sign-survey-choice', choice);
+                btn.innerText = text;
+                btn.style.height = '34px';
+                btn.style.borderRadius = '6px';
+                btn.style.fontSize = '12px';
+                btn.style.fontWeight = '700';
+                btn.style.cursor = 'pointer';
+                if (primaryStyle) {
+                    btn.style.border = 'none';
+                    btn.style.backgroundColor = '#409EFF';
+                    btn.style.color = '#fff';
+                } else {
+                    btn.style.border = '1px solid #dcdfe6';
+                    btn.style.backgroundColor = '#fff';
+                    btn.style.color = '#303133';
+                }
+                btn.onclick = () => finish(choice);
+                return btn;
+            };
+
+            actions.appendChild(makeBtn('使用 AI 定位', SURVEY_PROMPT_CHOICES.AI, true));
+            actions.appendChild(makeBtn('手动定位', SURVEY_PROMPT_CHOICES.MANUAL, false));
+            actions.appendChild(makeBtn('本次不再提示', SURVEY_PROMPT_CHOICES.DISMISS, false));
+
+            card.appendChild(title);
+            card.appendChild(message);
+            card.appendChild(metaBox);
+            card.appendChild(rememberLabel);
+            card.appendChild(actions);
+            backdrop.appendChild(card);
+            document.body.appendChild(backdrop);
+        });
+    }
+
+    function showAiStampPreviewOverlay(previewContext) {
+        removeSurveyUiOverlays(true);
+        const { canvas, canvasBox, xNorm, yNorm, confidence, reason, targetSlot, modelName, pageNumber, totalPages, localCheck, sourceLabel } = previewContext;
+        try { canvasBox.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' }); } catch (e) {}
+
+        let currentXNorm = clampNumber(xNorm, 0.02, 0.98);
+        let currentYNorm = clampNumber(yNorm, 0.02, 0.98);
+
+        return new Promise(resolve => {
+            activeSurveyModalResolver = resolve;
+
+            const boxStyle = window.getComputedStyle(canvasBox);
+            if (boxStyle.position === 'static') {
+                canvasBox.style.position = 'relative';
+            }
+
+            const overlay = document.createElement('div');
+            overlay.setAttribute('data-auto-sign-ai-preview-overlay', 'true');
+            overlay.style.position = 'absolute';
+            overlay.style.width = '112px';
+            overlay.style.height = '112px';
+            overlay.style.transform = 'translate(-50%, -50%)';
+            overlay.style.borderRadius = '50%';
+            overlay.style.border = '2.5px dashed #dc2626';
+            overlay.style.backgroundColor = 'rgba(220, 38, 38, 0.18)';
+            overlay.style.boxShadow = '0 0 0 4px rgba(220, 38, 38, 0.10)';
+            overlay.style.zIndex = '9998';
+            overlay.style.cursor = 'move';
+            overlay.style.userSelect = 'none';
+            overlay.style.display = 'flex';
+            overlay.style.flexDirection = 'column';
+            overlay.style.alignItems = 'center';
+            overlay.style.justifyContent = 'center';
+            overlay.style.pointerEvents = 'auto';
+
+            const innerRing = document.createElement('div');
+            innerRing.style.width = '88px';
+            innerRing.style.height = '88px';
+            innerRing.style.borderRadius = '50%';
+            innerRing.style.border = '1.5px solid rgba(220, 38, 38, 0.65)';
+            innerRing.style.display = 'flex';
+            innerRing.style.flexDirection = 'column';
+            innerRing.style.alignItems = 'center';
+            innerRing.style.justifyContent = 'center';
+            innerRing.style.color = '#b91c1c';
+            innerRing.style.fontWeight = '700';
+            innerRing.style.fontSize = '11px';
+            innerRing.style.textAlign = 'center';
+            innerRing.innerHTML = '<div style="font-size:16px;line-height:1;">★</div><div style="margin-top:3px;">AI 预落章</div><div style="font-size:10px;opacity:0.85;">待确认</div>';
+            overlay.appendChild(innerRing);
+
+            const crosshair = document.createElement('div');
+            crosshair.style.position = 'absolute';
+            crosshair.style.width = '10px';
+            crosshair.style.height = '10px';
+            crosshair.style.borderRadius = '50%';
+            crosshair.style.backgroundColor = '#dc2626';
+            crosshair.style.opacity = '0.75';
+            overlay.appendChild(crosshair);
+
+            const positionOverlay = () => {
+                const canvasRect = canvas.getBoundingClientRect();
+                const boxRect = canvasBox.getBoundingClientRect();
+                const leftPx = (canvasRect.left - boxRect.left) + currentXNorm * canvasRect.width;
+                const topPx = (canvasRect.top - boxRect.top) + currentYNorm * canvasRect.height;
+                overlay.style.left = `${leftPx}px`;
+                overlay.style.top = `${topPx}px`;
+            };
+            positionOverlay();
+            canvasBox.appendChild(overlay);
+
+            const panel = document.createElement('div');
+            panel.setAttribute('data-auto-sign-ai-preview-panel', 'true');
+            panel.style.position = 'fixed';
+            panel.style.right = '20px';
+            panel.style.top = '64px';
+            panel.style.zIndex = '10012';
+            panel.style.width = '340px';
+            panel.style.maxWidth = '92vw';
+            panel.style.padding = '14px 16px';
+            panel.style.backgroundColor = '#fff';
+            panel.style.border = '1px solid #b3d8ff';
+            panel.style.borderRadius = '10px';
+            panel.style.boxShadow = '0 14px 34px rgba(15, 23, 42, 0.22)';
+            panel.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+            panel.style.fontSize = '12px';
+            panel.style.color = '#303133';
+
+            const panelTitle = document.createElement('div');
+            panelTitle.style.fontSize = '14px';
+            panelTitle.style.fontWeight = '700';
+            panelTitle.style.color = '#1677d2';
+            panelTitle.style.marginBottom = '8px';
+            panelTitle.innerText = sourceLabel || 'AI 视觉定位落章前预览（请确认）';
+
+            const coordLine = document.createElement('div');
+            coordLine.setAttribute('data-auto-sign-ai-preview-coords', 'true');
+            coordLine.style.padding = '7px 9px';
+            coordLine.style.borderRadius = '6px';
+            coordLine.style.backgroundColor = '#f5f7fa';
+            coordLine.style.lineHeight = '1.55';
+            const updateCoordSummary = () => {
+                const confText = Number.isFinite(confidence) ? `${Math.round(confidence * 100)}%` : '-';
+                coordLine.innerText = [
+                    `模型：${modelName || DEFAULT_AI_VISION_MODEL}`,
+                    `置信度：${confText} ｜ 第 ${pageNumber}/${totalPages} 页`,
+                    `归一化中心坐标：(${currentXNorm.toFixed(3)}, ${currentYNorm.toFixed(3)})`,
+                    targetSlot ? `目标栏位：${targetSlot}` : ''
+                ].filter(Boolean).join('\n');
+            };
+            updateCoordSummary();
+
+            const reasonBox = document.createElement('div');
+            reasonBox.style.marginTop = '8px';
+            reasonBox.style.padding = '7px 9px';
+            reasonBox.style.borderRadius = '6px';
+            reasonBox.style.backgroundColor = '#ecf5ff';
+            reasonBox.style.color = '#1f2d3d';
+            reasonBox.style.lineHeight = '1.5';
+            reasonBox.innerText = `定位理由：${reason || '模型已找到空白签章栏位'}`;
+
+            const checkBox = document.createElement('div');
+            checkBox.style.marginTop = '8px';
+            checkBox.style.padding = '6px 9px';
+            checkBox.style.borderRadius = '6px';
+            checkBox.style.backgroundColor = '#f0f9eb';
+            checkBox.style.color = '#237804';
+            checkBox.style.lineHeight = '1.45';
+            checkBox.innerText = `${localCheck?.reason || '本地安全预检通过'}（可拖动红色半透明预落章微调位置）`;
+
+            // 支持拖动半透明预览圈微调
+            let dragging = false;
+            const onMouseMove = event => {
+                if (!dragging) return;
+                const canvasRect = canvas.getBoundingClientRect();
+                if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
+                currentXNorm = Math.round(clampNumber((event.clientX - canvasRect.left) / canvasRect.width, 0.03, 0.97) * 10000) / 10000;
+                currentYNorm = Math.round(clampNumber((event.clientY - canvasRect.top) / canvasRect.height, 0.03, 0.97) * 10000) / 10000;
+                positionOverlay();
+                updateCoordSummary();
+            };
+            const onMouseUp = () => {
+                dragging = false;
+                document.removeEventListener('mousemove', onMouseMove);
+                document.removeEventListener('mouseup', onMouseUp);
+            };
+            overlay.onmousedown = event => {
+                event.preventDefault();
+                dragging = true;
+                document.addEventListener('mousemove', onMouseMove);
+                document.addEventListener('mouseup', onMouseUp);
+            };
+
+            const cleanup = () => {
+                document.removeEventListener('mousemove', onMouseMove);
+                document.removeEventListener('mouseup', onMouseUp);
+                overlay.remove();
+                panel.remove();
+                activeSurveyModalResolver = null;
+            };
+
+            const btnRow = document.createElement('div');
+            btnRow.style.display = 'grid';
+            btnRow.style.gridTemplateColumns = '1.3fr 1fr 0.8fr';
+            btnRow.style.gap = '6px';
+            btnRow.style.marginTop = '12px';
+
+            const confirmBtn = document.createElement('button');
+            confirmBtn.setAttribute('data-auto-sign-ai-preview-confirm', 'true');
+            confirmBtn.innerText = '确认落章';
+            confirmBtn.style.height = '34px';
+            confirmBtn.style.border = 'none';
+            confirmBtn.style.borderRadius = '6px';
+            confirmBtn.style.backgroundColor = '#409EFF';
+            confirmBtn.style.color = '#fff';
+            confirmBtn.style.fontWeight = '700';
+            confirmBtn.style.cursor = 'pointer';
+            confirmBtn.onclick = () => {
+                cleanup();
+                resolve({ confirmed: true, action: 'confirm', xNorm: currentXNorm, yNorm: currentYNorm });
+            };
+
+            const manualBtn = document.createElement('button');
+            manualBtn.setAttribute('data-auto-sign-ai-preview-manual', 'true');
+            manualBtn.innerText = '改为手动';
+            manualBtn.style.height = '34px';
+            manualBtn.style.border = '1px solid #dcdfe6';
+            manualBtn.style.borderRadius = '6px';
+            manualBtn.style.backgroundColor = '#fff';
+            manualBtn.style.color = '#303133';
+            manualBtn.style.fontWeight = '600';
+            manualBtn.style.cursor = 'pointer';
+            manualBtn.onclick = () => {
+                cleanup();
+                resolve({ confirmed: false, action: 'manual', xNorm: currentXNorm, yNorm: currentYNorm });
+            };
+
+            const cancelBtn = document.createElement('button');
+            cancelBtn.setAttribute('data-auto-sign-ai-preview-cancel', 'true');
+            cancelBtn.innerText = '取消';
+            cancelBtn.style.height = '34px';
+            cancelBtn.style.border = '1px solid #f56c6c';
+            cancelBtn.style.borderRadius = '6px';
+            cancelBtn.style.backgroundColor = '#fff';
+            cancelBtn.style.color = '#d93025';
+            cancelBtn.style.fontWeight = '600';
+            cancelBtn.style.cursor = 'pointer';
+            cancelBtn.onclick = () => {
+                cleanup();
+                resolve({ confirmed: false, action: 'cancel', xNorm: currentXNorm, yNorm: currentYNorm });
+            };
+
+            btnRow.appendChild(confirmBtn);
+            btnRow.appendChild(manualBtn);
+            btnRow.appendChild(cancelBtn);
+
+            panel.appendChild(panelTitle);
+            panel.appendChild(coordLine);
+            panel.appendChild(reasonBox);
+            panel.appendChild(checkBox);
+            panel.appendChild(btnRow);
+            document.body.appendChild(panel);
+        });
+    }
+
+    function showSurveyFallbackPanel(fallbackInfo) {
+        removeSurveyUiOverlays(true);
+        return new Promise(resolve => {
+            activeSurveyModalResolver = resolve;
+
+            const panel = document.createElement('div');
+            panel.setAttribute('data-auto-sign-ai-fallback-banner', 'true');
+            panel.setAttribute('data-auto-sign-fallback-code', String(fallbackInfo.code || 'fallback'));
+            panel.style.position = 'fixed';
+            panel.style.right = '20px';
+            panel.style.top = '64px';
+            panel.style.zIndex = '10015';
+            panel.style.width = '370px';
+            panel.style.maxWidth = '92vw';
+            panel.style.padding = '16px';
+            panel.style.backgroundColor = '#fff';
+            panel.style.border = '1.5px solid #ffa39e';
+            panel.style.borderRadius = '10px';
+            panel.style.boxShadow = '0 14px 36px rgba(168, 7, 26, 0.16)';
+            panel.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+            panel.style.fontSize = '12px';
+            panel.style.color = '#303133';
+
+            const title = document.createElement('div');
+            title.style.fontSize = '14px';
+            title.style.fontWeight = '700';
+            title.style.color = '#a8071a';
+            title.innerText = 'AI 视觉定位已安全中止（未自动落章）';
+
+            const reasonBox = document.createElement('div');
+            reasonBox.setAttribute('data-auto-sign-fallback-reason', 'true');
+            reasonBox.style.marginTop = '8px';
+            reasonBox.style.padding = '8px 10px';
+            reasonBox.style.borderRadius = '6px';
+            reasonBox.style.backgroundColor = '#fff1f0';
+            reasonBox.style.color = '#820014';
+            reasonBox.style.lineHeight = '1.55';
+            reasonBox.innerText = `回退原因：${fallbackInfo.reason}`;
+
+            const detailBox = document.createElement('div');
+            detailBox.style.marginTop = '8px';
+            detailBox.style.padding = '7px 10px';
+            detailBox.style.borderRadius = '6px';
+            detailBox.style.backgroundColor = '#f5f7fa';
+            detailBox.style.color = '#606266';
+            detailBox.style.lineHeight = '1.5';
+            detailBox.innerText = [
+                `文件：${fallbackInfo.fileName || '未知文件'}`,
+                `模型：${fallbackInfo.modelName || DEFAULT_AI_VISION_MODEL}`,
+                fallbackInfo.anchorFallback?.available
+                    ? `确定性兜底：表格锚点模板“${fallbackInfo.anchorFallback.template.name}”已匹配第 ${fallbackInfo.anchorFallback.pageNumber} 页，可切换预览确认`
+                    : `确定性兜底：${fallbackInfo.anchorFallback?.reason || '无可用表格锚点模板'}，已交由人工手动定位`
+            ].join('\n');
+
+            const btnRow = document.createElement('div');
+            btnRow.style.display = 'flex';
+            btnRow.style.flexWrap = 'wrap';
+            btnRow.style.gap = '8px';
+            btnRow.style.marginTop = '12px';
+
+            const finish = action => {
+                activeSurveyModalResolver = null;
+                panel.remove();
+                resolve({ action });
+            };
+
+            if (fallbackInfo.anchorFallback?.available) {
+                const anchorBtn = document.createElement('button');
+                anchorBtn.setAttribute('data-auto-sign-fallback-use-anchor', 'true');
+                anchorBtn.innerText = '使用表格锚点预览落章';
+                anchorBtn.style.flex = '1 1 100%';
+                anchorBtn.style.height = '34px';
+                anchorBtn.style.border = 'none';
+                anchorBtn.style.borderRadius = '6px';
+                anchorBtn.style.backgroundColor = '#409EFF';
+                anchorBtn.style.color = '#fff';
+                anchorBtn.style.fontWeight = '700';
+                anchorBtn.style.cursor = 'pointer';
+                anchorBtn.onclick = () => finish('use_anchor');
+                btnRow.appendChild(anchorBtn);
+            }
+
+            const manualBtn = document.createElement('button');
+            manualBtn.setAttribute('data-auto-sign-fallback-manual', 'true');
+            manualBtn.innerText = '切换为手动落章';
+            manualBtn.style.flex = '1';
+            manualBtn.style.height = '32px';
+            manualBtn.style.border = '1px solid #dcdfe6';
+            manualBtn.style.borderRadius = '6px';
+            manualBtn.style.backgroundColor = '#fff';
+            manualBtn.style.color = '#303133';
+            manualBtn.style.fontWeight = '600';
+            manualBtn.style.cursor = 'pointer';
+            manualBtn.onclick = () => finish('manual');
+
+            const settingsBtn = document.createElement('button');
+            settingsBtn.setAttribute('data-auto-sign-fallback-open-settings', 'true');
+            settingsBtn.innerText = '检查 AI 设置';
+            settingsBtn.style.flex = '1';
+            settingsBtn.style.height = '32px';
+            settingsBtn.style.border = '1px solid #409EFF';
+            settingsBtn.style.borderRadius = '6px';
+            settingsBtn.style.backgroundColor = '#ecf5ff';
+            settingsBtn.style.color = '#1677d2';
+            settingsBtn.style.fontWeight = '600';
+            settingsBtn.style.cursor = 'pointer';
+            settingsBtn.onclick = () => {
+                finish('open_settings');
+                if (!document.querySelector('div[data-auto-sign-settings-panel]')) {
+                    toggleSettingsPanel();
+                }
+            };
+
+            btnRow.appendChild(manualBtn);
+            btnRow.appendChild(settingsBtn);
+
+            panel.appendChild(title);
+            panel.appendChild(reasonBox);
+            panel.appendChild(detailBox);
+            panel.appendChild(btnRow);
+            document.body.appendChild(panel);
+        });
+    }
+
+    async function runPostStampVisualProofreadHook(stampContext) {
+        const { canvas, canvasBox, targetXNorm, targetYNorm, initialOverlays = new Set() } = stampContext;
+        await new Promise(resolve => setTimeout(resolve, 250));
+        const issues = [];
+        const canvasRect = canvas.getBoundingClientRect();
+        const scope = canvasBox || document;
+        const currentOverlays = Array.from(scope.querySelectorAll(SELECTORS.signatureOverlay))
+            .filter(el => isElementVisible(el) && !el.hasAttribute('data-auto-sign-ai-preview-overlay'));
+        const placedOverlay = currentOverlays.find(el => !initialOverlays.has(el)) || null;
+        let actualCenterNorm = { xNorm: targetXNorm, yNorm: targetYNorm };
+
+        if (placedOverlay && canvasRect.width > 0 && canvasRect.height > 0) {
+            const oRect = placedOverlay.getBoundingClientRect();
+            const marginX = canvasRect.width * 0.01;
+            const marginY = canvasRect.height * 0.01;
+            if (
+                oRect.left < canvasRect.left + marginX ||
+                oRect.right > canvasRect.right - marginX ||
+                oRect.top < canvasRect.top + marginY ||
+                oRect.bottom > canvasRect.bottom - marginY
+            ) {
+                issues.push('盖偏/越界：已落印章超出表单有效边距范围');
+            }
+            const actualX = (oRect.left + oRect.width / 2 - canvasRect.left) / canvasRect.width;
+            const actualY = (oRect.top + oRect.height / 2 - canvasRect.top) / canvasRect.height;
+            actualCenterNorm = { xNorm: actualX, yNorm: actualY };
+            if (Math.hypot(actualX - targetXNorm, actualY - targetYNorm) > 0.08) {
+                issues.push('盖偏：实际落章中心与预期预览位置偏差过大');
+            }
+            // 检查是否压盖其他既有印章覆盖层
+            for (const existing of currentOverlays) {
+                if (existing === placedOverlay) continue;
+                const eRect = existing.getBoundingClientRect();
+                const ox = Math.min(oRect.right, eRect.right) - Math.max(oRect.left, eRect.left);
+                const oy = Math.min(oRect.bottom, eRect.bottom) - Math.max(oRect.top, eRect.top);
+                if (ox > 8 && oy > 8) {
+                    issues.push('重章冲突：落章与页面已有印章发生重叠');
+                    break;
+                }
+            }
+        }
+
+        const localPixelCheck = inspectTargetRegionLocally(canvas, canvasBox, actualCenterNorm.xNorm, actualCenterNorm.yNorm, []);
+        if (localPixelCheck.occludesKeyField) {
+            issues.push(`压字/遮关键字段：${localPixelCheck.reason}`);
+        }
+        if (localPixelCheck.existingStampDetected) {
+            issues.push(`重章预警：${localPixelCheck.reason}`);
+        }
+
+        if (typeof window.__AUTOSIGN_POST_STAMP_PROOFREAD_HOOK__ === 'function') {
+            try {
+                const customResult = await window.__AUTOSIGN_POST_STAMP_PROOFREAD_HOOK__({
+                    canvas,
+                    canvasBox,
+                    placedOverlay,
+                    targetXNorm,
+                    targetYNorm,
+                    actualCenterNorm
+                });
+                if (customResult && customResult.passed === false) {
+                    issues.push(String(customResult.reason || '自定义视觉校对钩子检测到落章异常'));
+                }
+            } catch (hookError) {
+                console.warn('自定义视觉校对钩子异常:', hookError);
+            }
+        }
+
+        addAutoSignEvent('post_stamp_visual_proofread', {
+            passed: issues.length === 0,
+            issues,
+            actualCenterNorm
+        }, issues.length === 0 ? 'info' : 'warn');
+
+        return { passed: issues.length === 0, issues, placedOverlay, actualCenterNorm };
+    }
+
+    function showPostStampProofreadWarning(proofreadResult) {
+        document.querySelector('div[data-auto-sign-proofread-warning]')?.remove();
+        return new Promise(resolve => {
+            activeSurveyModalResolver = resolve;
+            const panel = document.createElement('div');
+            panel.setAttribute('data-auto-sign-proofread-warning', 'true');
+            panel.style.position = 'fixed';
+            panel.style.right = '20px';
+            panel.style.top = '64px';
+            panel.style.zIndex = '10016';
+            panel.style.width = '360px';
+            panel.style.maxWidth = '92vw';
+            panel.style.padding = '16px';
+            panel.style.backgroundColor = '#fff';
+            panel.style.border = '1.5px solid #ffd591';
+            panel.style.borderRadius = '10px';
+            panel.style.boxShadow = '0 14px 36px rgba(173, 104, 0, 0.2)';
+            panel.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+            panel.style.fontSize = '12px';
+
+            const title = document.createElement('div');
+            title.style.fontSize = '14px';
+            title.style.fontWeight = '700';
+            title.style.color = '#ad6800';
+            title.innerText = '落章后视觉校对预警（未提交确认签署）';
+
+            const list = document.createElement('div');
+            list.style.marginTop = '8px';
+            list.style.padding = '8px 10px';
+            list.style.borderRadius = '6px';
+            list.style.backgroundColor = '#fff7e6';
+            list.style.color = '#874d00';
+            list.style.lineHeight = '1.55';
+            list.innerText = proofreadResult.issues.map((item, idx) => `${idx + 1}. ${item}`).join('\n');
+
+            const row = document.createElement('div');
+            row.style.display = 'grid';
+            row.style.gridTemplateColumns = '1fr 1fr';
+            row.style.gap = '8px';
+            row.style.marginTop = '12px';
+
+            const finish = proceed => {
+                activeSurveyModalResolver = null;
+                panel.remove();
+                resolve({ proceed });
+            };
+
+            const pauseBtn = document.createElement('button');
+            pauseBtn.setAttribute('data-auto-sign-proofread-pause', 'true');
+            pauseBtn.innerText = '暂停人工调整';
+            pauseBtn.style.height = '32px';
+            pauseBtn.style.border = 'none';
+            pauseBtn.style.borderRadius = '6px';
+            pauseBtn.style.backgroundColor = '#faad14';
+            pauseBtn.style.color = '#fff';
+            pauseBtn.style.fontWeight = '700';
+            pauseBtn.style.cursor = 'pointer';
+            pauseBtn.onclick = () => finish(false);
+
+            const continueBtn = document.createElement('button');
+            continueBtn.setAttribute('data-auto-sign-proofread-continue', 'true');
+            continueBtn.innerText = '确认无误继续签署';
+            continueBtn.style.height = '32px';
+            continueBtn.style.border = '1px solid #dcdfe6';
+            continueBtn.style.borderRadius = '6px';
+            continueBtn.style.backgroundColor = '#fff';
+            continueBtn.style.color = '#303133';
+            continueBtn.style.fontWeight = '600';
+            continueBtn.style.cursor = 'pointer';
+            continueBtn.onclick = () => finish(true);
+
+            row.appendChild(pauseBtn);
+            row.appendChild(continueBtn);
+            panel.appendChild(title);
+            panel.appendChild(list);
+            panel.appendChild(row);
+            document.body.appendChild(panel);
+        });
+    }
+
+    async function handleSurveyReportSignProcess(signatureModuleNow, detection) {
+        const config = getAiVisionConfig();
+        const capability = getEffectiveAiVisionCapability(config);
+        const rememberChoice = getSurveyPromptRememberChoice();
+        const savedDefaultChoice = getSurveyPromptDefaultChoice();
+        let userChoice = SURVEY_PROMPT_CHOICES.ASK;
+
+        if (rememberChoice && (savedDefaultChoice === SURVEY_PROMPT_CHOICES.AI || savedDefaultChoice === SURVEY_PROMPT_CHOICES.MANUAL)) {
+            userChoice = savedDefaultChoice;
+        } else if (isSurveyPromptSuppressedThisSession()) {
+            userChoice = SURVEY_PROMPT_CHOICES.DISMISS;
+        } else {
+            setStatus(`检测到疑似勘察报告（${detection.matchedKeyword}），等待确认定位方式...`, 'waiting');
+            const promptResult = await showSurveyReportPromptDialog(detection, capability);
+            if (!promptResult || promptResult.cancelled) {
+                return { handled: true, signed: false };
+            }
+            userChoice = promptResult.choice;
+            if (promptResult.choice === SURVEY_PROMPT_CHOICES.DISMISS) {
+                setSurveyPromptSuppressedThisSession(true);
+            } else if (promptResult.rememberChoice) {
+                setSurveyPromptRememberChoice(true);
+                setSurveyPromptDefaultChoice(promptResult.choice);
+            }
+        }
+
+        if (userChoice === SURVEY_PROMPT_CHOICES.DISMISS) {
+            appendSignAuditLedger({
+                fileName: detection.fileName,
+                matchedKeyword: detection.matchedKeyword,
+                modelName: config.model,
+                aiStatus: 'skipped_by_user',
+                confidence: null,
+                finalSource: getSignPlacementMode() === SIGN_PLACEMENT_MODES.TEMPLATE ? LEDGER_FINAL_SOURCES.ANCHOR : LEDGER_FINAL_SOURCES.MANUAL,
+                reason: '用户选择本次不再提示，转由原签章流程处理'
+            });
+            return { handled: false, signed: false };
+        }
+
+        if (userChoice === SURVEY_PROMPT_CHOICES.MANUAL) {
+            appendSignAuditLedger({
+                fileName: detection.fileName,
+                matchedKeyword: detection.matchedKeyword,
+                modelName: config.model,
+                aiStatus: 'manual',
+                confidence: null,
+                finalSource: LEDGER_FINAL_SOURCES.MANUAL,
+                reason: rememberChoice ? '按用户已记住策略交由手动定位' : '用户选择手动定位落章'
+            });
+            stopProcess(true);
+            setStatus(`勘察报告“${detection.fileName}”已切换为手动定位，请手动落章后提交`, 'waiting');
+            return { handled: true, signed: false };
+        }
+
+        const executeSafeFallback = async (code, reason, confidence = null) => {
+            const anchorFallback = await tryDeterministicAnchorFallback();
+            setStatus(`AI 视觉定位回退：${reason}`, 'error');
+            const decision = await showSurveyFallbackPanel({
+                code,
+                reason,
+                fileName: detection.fileName,
+                modelName: config.model,
+                anchorFallback
+            });
+
+            if (decision?.action === 'use_anchor' && anchorFallback.available) {
+                const { match, template, pageNumber, totalPages } = anchorFallback;
+                const previewRes = await showAiStampPreviewOverlay({
+                    canvas: match.canvas,
+                    canvasBox: match.canvasBox,
+                    xNorm: match.targetXRatio,
+                    yNorm: match.targetYRatio,
+                    confidence: null,
+                    reason: `已从 AI 安全回退至表格锚点模板“${template.name}”（原因：${reason}）`,
+                    targetSlot: template.name,
+                    modelName: `${config.model} → 表格锚点兜底`,
+                    pageNumber,
+                    totalPages,
+                    localCheck: inspectTargetRegionLocally(match.canvas, match.canvasBox, match.targetXRatio, match.targetYRatio, []),
+                    sourceLabel: '安全回退：表格锚点落章前预览（请确认）'
+                });
+                if (!previewRes?.confirmed) {
+                    appendSignAuditLedger({
+                        fileName: detection.fileName,
+                        matchedKeyword: detection.matchedKeyword,
+                        modelName: config.model,
+                        aiStatus: 'fallback',
+                        confidence,
+                        finalSource: LEDGER_FINAL_SOURCES.MANUAL,
+                        fallbackReason: `${reason}；用户取消表格锚点预览并转为手动`
+                    });
+                    stopProcess(true);
+                    setStatus('已取消回退落章，请手动定位', 'idle');
+                    return { handled: true, signed: false };
+                }
+                return await executeConfirmedSurveyStamp({
+                    signatureModuleNow,
+                    detection,
+                    config,
+                    canvas: match.canvas,
+                    canvasBox: match.canvasBox,
+                    xNorm: previewRes.xNorm,
+                    yNorm: previewRes.yNorm,
+                    pageNumber,
+                    confidence,
+                    aiStatus: 'fallback',
+                    finalSource: LEDGER_FINAL_SOURCES.ANCHOR,
+                    reason: `表格锚点模板“${template.name}”兜底落章`,
+                    fallbackReason: reason
+                });
+            }
+
+            appendSignAuditLedger({
+                fileName: detection.fileName,
+                matchedKeyword: detection.matchedKeyword,
+                modelName: config.model,
+                aiStatus: 'fallback',
+                confidence,
+                finalSource: LEDGER_FINAL_SOURCES.MANUAL,
+                fallbackReason: reason
+            });
+            stopProcess(true);
+            setStatus(`AI 定位已回退至手动模式：${reason}`, 'waiting');
+            return { handled: true, signed: false };
+        };
+
+        // 严格三条件门禁校验：①命中勘察报告 ②用户选AI ③视觉能力已确认可用
+        const gate = canInvokeSurveyAiVision({ detection, userChoice, capability, config });
+        if (!gate.allowed) {
+            return await executeSafeFallback(gate.reasonCode, gate.reason, null);
+        }
+
+        const targetPage = pickSurveyTargetPageBox();
+        if (!targetPage) {
+            return await executeSafeFallback('missing_canvas', '未找到可用的勘察报告签章画布区域', null);
+        }
+
+        setStatus(`正在截取勘察报告第 ${targetPage.pageNumber}/${targetPage.totalPages} 页并请求内网视觉模型（${config.model}）...`, 'running');
+        const capture = captureFormRegionScreenshot(targetPage.canvas, targetPage.canvasBox, targetPage.pageNumber, targetPage.totalPages);
+        if (!capture.ok) {
+            return await executeSafeFallback(capture.reasonCode, capture.reason, null);
+        }
+
+        const textContext = collectPageTextContext(detection, targetPage.canvasBox);
+        const messages = buildSurveyVisionLocatePrompt({ ...textContext, imageDataUrl: capture.dataUrl }, targetPage.pageNumber, targetPage.totalPages);
+        const apiResp = await sendAiVisionChatCompletion(config, messages, config.timeoutMs);
+        if (!apiResp.ok) {
+            return await executeSafeFallback(apiResp.errorCode, apiResp.reason, null);
+        }
+
+        const parsed = parseVisionLocateResponse(apiResp.content, capture.imageWidth, capture.imageHeight);
+        if (!parsed.ok) {
+            return await executeSafeFallback(parsed.errorCode, parsed.reason, null);
+        }
+
+        const localCheck = inspectTargetRegionLocally(
+            targetPage.canvas,
+            targetPage.canvasBox,
+            parsed.xNorm,
+            parsed.yNorm,
+            capture.existingOverlays
+        );
+        const safety = evaluateSurveyVisionSafety(parsed, localCheck, config.minConfidence);
+        if (!safety.safe) {
+            return await executeSafeFallback(safety.code, safety.reason, parsed.confidence);
+        }
+
+        // 落章前半透明预览与人工确认
+        setStatus(`AI 已定位（置信度 ${Math.round(parsed.confidence * 100)}%），请在预览位置确认落章`, 'waiting');
+        const previewResult = await showAiStampPreviewOverlay({
+            canvas: targetPage.canvas,
+            canvasBox: targetPage.canvasBox,
+            xNorm: parsed.xNorm,
+            yNorm: parsed.yNorm,
+            confidence: parsed.confidence,
+            reason: parsed.reason,
+            targetSlot: parsed.targetSlot,
+            modelName: config.model,
+            pageNumber: targetPage.pageNumber,
+            totalPages: targetPage.totalPages,
+            localCheck
+        });
+
+        if (!previewResult || !previewResult.confirmed) {
+            appendSignAuditLedger({
+                fileName: detection.fileName,
+                matchedKeyword: detection.matchedKeyword,
+                modelName: config.model,
+                aiStatus: 'manual',
+                confidence: parsed.confidence,
+                finalSource: LEDGER_FINAL_SOURCES.MANUAL,
+                position: { pageNumber: targetPage.pageNumber, xRatio: parsed.xNorm, yRatio: parsed.yNorm },
+                reason: parsed.reason,
+                fallbackReason: previewResult?.action === 'manual' ? '用户在落章前预览阶段选择改为手动定位' : '用户在落章前预览阶段取消签署'
+            });
+            stopProcess(true);
+            setStatus('已取消自动落章，请手动定位签章', 'idle');
+            return { handled: true, signed: false };
+        }
+
+        return await executeConfirmedSurveyStamp({
+            signatureModuleNow,
+            detection,
+            config,
+            canvas: targetPage.canvas,
+            canvasBox: targetPage.canvasBox,
+            xNorm: previewResult.xNorm,
+            yNorm: previewResult.yNorm,
+            pageNumber: targetPage.pageNumber,
+            confidence: parsed.confidence,
+            aiStatus: 'success',
+            finalSource: LEDGER_FINAL_SOURCES.AI,
+            reason: parsed.reason,
+            fallbackReason: ''
+        });
+    }
+
+    async function executeConfirmedSurveyStamp({
+        signatureModuleNow,
+        detection,
+        config,
+        canvas,
+        canvasBox,
+        xNorm,
+        yNorm,
+        pageNumber,
+        confidence,
+        aiStatus,
+        finalSource,
+        reason,
+        fallbackReason
+    }) {
+        const initialOverlays = new Set(document.querySelectorAll(SELECTORS.signatureOverlay));
+        const liveRect = canvas.getBoundingClientRect();
+        const coords = convertNormalizedToPageCoords(xNorm, yNorm, liveRect);
+        setStatus('正在执行签名操作...', 'running');
+        try { signatureModuleNow.click(); } catch (e) { try { signatureModuleNow.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); } catch (e2) {} }
+        simulateClick(canvas, coords.clientX, coords.clientY);
+
+        // 保留「落章后、确认签署前」视觉校对钩子（压字/盖偏/遮关键字段）
+        setStatus('正在执行落章后视觉校对（检查压字/盖偏/关键字段遮挡）...', 'running');
+        const proofread = await runPostStampVisualProofreadHook({
+            canvas,
+            canvasBox,
+            targetXNorm: xNorm,
+            targetYNorm: yNorm,
+            initialOverlays
+        });
+
+        let proofreadStatus = 'passed';
+        if (!proofread.passed) {
+            proofreadStatus = 'warned';
+            setStatus('落章后视觉校对发现异常，已暂停等待人工确认', 'waiting');
+            const warningChoice = await showPostStampProofreadWarning(proofread);
+            if (!warningChoice?.proceed) {
+                appendSignAuditLedger({
+                    fileName: detection.fileName,
+                    matchedKeyword: detection.matchedKeyword,
+                    modelName: config.model,
+                    aiStatus: 'fallback',
+                    confidence,
+                    finalSource: LEDGER_FINAL_SOURCES.MANUAL,
+                    position: { pageNumber, xRatio: xNorm, yRatio: yNorm },
+                    reason,
+                    fallbackReason: `落章后视觉校对拦截：${proofread.issues.join('；')}`,
+                    proofreadStatus
+                });
+                stopProcess(true);
+                setStatus('已按视觉校对结果暂停签署，请人工调整落章位置', 'waiting');
+                return { handled: true, signed: false };
+            }
+        }
+
+        setStatus('正在查找确认签署按钮...', 'running');
+        const confirmButton = await waitForClickableElementByText(SELECTORS.primaryButton, '确认签署', 10000);
+        if (!confirmButton) {
+            setStatus('未找到确认签署按钮，请刷新页面后重试', 'error');
+            return { handled: true, signed: false };
+        }
+        setStatus('正在提交当前文件签名...', 'running');
+        confirmButton.click();
+
+        setStatus('正在等待签名确认弹窗...', 'running');
+        const confirmDialog = await waitForMessageBoxButtonByText(['确定', '确认'], 10000);
+        if (!confirmDialog) {
+            setStatus('未找到确认弹窗按钮，请检查浏览器是否拦截弹窗', 'error');
+            return { handled: true, signed: false };
+        }
+        setStatus('正在确认当前文件签名...', 'running');
+        confirmDialog.click();
+
+        appendSignAuditLedger({
+            fileName: detection.fileName,
+            matchedKeyword: detection.matchedKeyword,
+            modelName: config.model,
+            aiStatus,
+            confidence,
+            finalSource,
+            position: { pageNumber, xRatio: xNorm, yRatio: yNorm },
+            reason,
+            fallbackReason,
+            proofreadStatus
+        });
+        setStatus('当前文件签名成功', 'success');
+        markSelectedFileSignedLocally();
+        return { handled: true, signed: true };
+    }
+
     function getQueryIntervalSeconds() {
         let rawSeconds = localStorage.getItem(QUERY_INTERVAL_KEY);
         try {
@@ -958,10 +3456,10 @@
         const nextFileTimeoutIncrease = document.querySelector('button[data-auto-sign-next-file-timeout-increase]');
         updateSignPositionButtons();
         updateSignPlacementControls();
-        document.querySelectorAll('[data-auto-sign-template-control]').forEach(control => {
+        document.querySelectorAll('[data-auto-sign-template-control], [data-auto-sign-ai-control]').forEach(control => {
             control.disabled = running === true;
             control.style.opacity = running ? '0.55' : '1';
-            control.style.cursor = running ? 'not-allowed' : 'pointer';
+            control.style.cursor = running ? 'not-allowed' : (control.tagName === 'INPUT' || control.tagName === 'TEXTAREA' ? 'text' : 'pointer');
         });
         if (queryIntervalDecrease) {
             queryIntervalDecrease.disabled = running === true;
@@ -1026,7 +3524,7 @@
         panel.style.top = '48px';
         panel.style.left = '10px';
         panel.style.zIndex = '9999';
-        panel.style.width = '280px';
+        panel.style.width = '336px';
         panel.style.padding = '14px';
         panel.style.backgroundColor = '#fff';
         panel.style.border = '1px solid #e4e7ed';
@@ -1527,9 +4025,397 @@
         feedbackSection.appendChild(exportLogButton);
         feedbackSection.appendChild(feedbackHelp);
 
+        // ==================== 勘察报告 AI 视觉定位设置区 ====================
+        const aiConfig = getAiVisionConfig();
+        const aiVisionSection = document.createElement('div');
+        aiVisionSection.setAttribute('data-auto-sign-ai-section', 'true');
+        aiVisionSection.style.marginTop = '10px';
+        aiVisionSection.style.padding = '10px';
+        aiVisionSection.style.border = '1px solid #d9ecff';
+        aiVisionSection.style.borderRadius = '8px';
+        aiVisionSection.style.backgroundColor = '#f8fbff';
+
+        const aiTitleRow = document.createElement('div');
+        aiTitleRow.style.display = 'flex';
+        aiTitleRow.style.alignItems = 'center';
+        aiTitleRow.style.justifyContent = 'space-between';
+        aiTitleRow.style.marginBottom = '8px';
+
+        const aiLabel = document.createElement('div');
+        aiLabel.innerText = '勘察报告 AI 视觉定位（内网）';
+        aiLabel.style.fontWeight = '700';
+        aiLabel.style.color = '#1f2d3d';
+
+        const aiStatusPill = document.createElement('span');
+        aiStatusPill.setAttribute('data-auto-sign-ai-capability-pill', 'true');
+        aiStatusPill.style.padding = '2px 8px';
+        aiStatusPill.style.borderRadius = '999px';
+        aiStatusPill.style.fontSize = '11px';
+        aiStatusPill.style.fontWeight = '700';
+        aiTitleRow.appendChild(aiLabel);
+        aiTitleRow.appendChild(aiStatusPill);
+
+        const aiCapabilityBox = document.createElement('div');
+        aiCapabilityBox.setAttribute('data-auto-sign-ai-capability-status', 'true');
+        aiCapabilityBox.style.padding = '7px 8px';
+        aiCapabilityBox.style.borderRadius = '6px';
+        aiCapabilityBox.style.fontSize = '11px';
+        aiCapabilityBox.style.lineHeight = '1.5';
+        aiCapabilityBox.style.marginBottom = '8px';
+
+        const makeFieldLabel = text => {
+            const lbl = document.createElement('div');
+            lbl.innerText = text;
+            lbl.style.fontSize = '12px';
+            lbl.style.fontWeight = '600';
+            lbl.style.color = '#303133';
+            lbl.style.marginTop = '7px';
+            lbl.style.marginBottom = '4px';
+            return lbl;
+        };
+        const styleInput = input => {
+            input.style.width = '100%';
+            input.style.height = '30px';
+            input.style.padding = '0 8px';
+            input.style.border = '1px solid #dcdfe6';
+            input.style.borderRadius = '6px';
+            input.style.backgroundColor = '#fff';
+            input.style.boxSizing = 'border-box';
+            input.style.fontSize = '12px';
+            return input;
+        };
+
+        const baseUrlInput = styleInput(document.createElement('input'));
+        baseUrlInput.type = 'text';
+        baseUrlInput.setAttribute('data-auto-sign-ai-control', 'true');
+        baseUrlInput.setAttribute('data-auto-sign-ai-base-url', 'true');
+        baseUrlInput.placeholder = '例如 http://10.x.x.x:8000/v1（仅限内网）';
+        baseUrlInput.value = aiConfig.baseUrl;
+
+        const modelInput = styleInput(document.createElement('input'));
+        modelInput.type = 'text';
+        modelInput.setAttribute('data-auto-sign-ai-control', 'true');
+        modelInput.setAttribute('data-auto-sign-ai-model', 'true');
+        modelInput.placeholder = DEFAULT_AI_VISION_MODEL;
+        modelInput.value = aiConfig.model;
+
+        const apiKeyRow = document.createElement('div');
+        apiKeyRow.style.display = 'flex';
+        apiKeyRow.style.gap = '6px';
+        const apiKeyInput = styleInput(document.createElement('input'));
+        apiKeyInput.type = 'password';
+        apiKeyInput.setAttribute('data-auto-sign-ai-control', 'true');
+        apiKeyInput.setAttribute('data-auto-sign-ai-api-key', 'true');
+        apiKeyInput.placeholder = '内网 API Key（本地加密存储，不外泄）';
+        apiKeyInput.value = aiConfig.apiKey;
+        apiKeyInput.style.flex = '1';
+
+        const toggleKeyBtn = document.createElement('button');
+        toggleKeyBtn.type = 'button';
+        toggleKeyBtn.setAttribute('data-auto-sign-ai-control', 'true');
+        toggleKeyBtn.innerText = '显示';
+        toggleKeyBtn.style.height = '30px';
+        toggleKeyBtn.style.padding = '0 8px';
+        toggleKeyBtn.style.border = '1px solid #dcdfe6';
+        toggleKeyBtn.style.borderRadius = '6px';
+        toggleKeyBtn.style.backgroundColor = '#fff';
+        toggleKeyBtn.style.fontSize = '11px';
+        toggleKeyBtn.style.cursor = 'pointer';
+        toggleKeyBtn.onclick = () => {
+            const isPwd = apiKeyInput.type === 'password';
+            apiKeyInput.type = isPwd ? 'text' : 'password';
+            toggleKeyBtn.innerText = isPwd ? '隐藏' : '显示';
+        };
+        apiKeyRow.appendChild(apiKeyInput);
+        apiKeyRow.appendChild(toggleKeyBtn);
+
+        const keywordsInput = styleInput(document.createElement('input'));
+        keywordsInput.type = 'text';
+        keywordsInput.setAttribute('data-auto-sign-ai-control', 'true');
+        keywordsInput.setAttribute('data-auto-sign-survey-keywords', 'true');
+        keywordsInput.placeholder = DEFAULT_SURVEY_KEYWORDS.join(',');
+        keywordsInput.value = getSurveyReportKeywords().join(', ');
+
+        const stampHintInput = styleInput(document.createElement('input'));
+        stampHintInput.type = 'text';
+        stampHintInput.setAttribute('data-auto-sign-ai-control', 'true');
+        stampHintInput.setAttribute('data-auto-sign-ai-stamp-hint', 'true');
+        stampHintInput.placeholder = DEFAULT_AI_VISION_STAMP_HINT;
+        stampHintInput.value = aiConfig.stampHint;
+
+        const minConfRow = document.createElement('div');
+        minConfRow.style.display = 'flex';
+        minConfRow.style.alignItems = 'center';
+        minConfRow.style.gap = '8px';
+        const minConfInput = styleInput(document.createElement('input'));
+        minConfInput.type = 'number';
+        minConfInput.min = '0.5';
+        minConfInput.max = '0.98';
+        minConfInput.step = '0.05';
+        minConfInput.setAttribute('data-auto-sign-ai-control', 'true');
+        minConfInput.setAttribute('data-auto-sign-ai-min-confidence', 'true');
+        minConfInput.value = String(aiConfig.minConfidence);
+        minConfInput.style.width = '86px';
+        const minConfHint = document.createElement('span');
+        minConfHint.style.fontSize = '11px';
+        minConfHint.style.color = '#606266';
+        minConfHint.innerText = '低于此置信度不落章并回退';
+        minConfRow.appendChild(minConfInput);
+        minConfRow.appendChild(minConfHint);
+
+        const choiceSelect = document.createElement('select');
+        choiceSelect.setAttribute('data-auto-sign-ai-control', 'true');
+        choiceSelect.setAttribute('data-auto-sign-survey-choice-select', 'true');
+        choiceSelect.style.width = '100%';
+        choiceSelect.style.height = '30px';
+        choiceSelect.style.border = '1px solid #dcdfe6';
+        choiceSelect.style.borderRadius = '6px';
+        choiceSelect.style.backgroundColor = '#fff';
+        choiceSelect.style.padding = '0 8px';
+        choiceSelect.style.fontSize = '12px';
+        [
+            { value: SURVEY_PROMPT_CHOICES.ASK, label: '每次弹窗询问' },
+            { value: SURVEY_PROMPT_CHOICES.AI, label: '记住默认：使用 AI 定位' },
+            { value: SURVEY_PROMPT_CHOICES.MANUAL, label: '记住默认：手动定位' }
+        ].forEach(opt => {
+            const option = document.createElement('option');
+            option.value = opt.value;
+            option.innerText = opt.label;
+            const remembered = getSurveyPromptRememberChoice();
+            const defaultChoice = getSurveyPromptDefaultChoice();
+            option.selected = remembered ? opt.value === defaultChoice : opt.value === SURVEY_PROMPT_CHOICES.ASK;
+            choiceSelect.appendChild(option);
+        });
+
+        const rememberRow = document.createElement('div');
+        rememberRow.style.display = 'flex';
+        rememberRow.style.alignItems = 'center';
+        rememberRow.style.justifyContent = 'space-between';
+        rememberRow.style.marginTop = '6px';
+        const rememberLabel = document.createElement('label');
+        rememberLabel.style.display = 'flex';
+        rememberLabel.style.alignItems = 'center';
+        rememberLabel.style.gap = '5px';
+        rememberLabel.style.fontSize = '11px';
+        rememberLabel.style.color = '#606266';
+        rememberLabel.style.cursor = 'pointer';
+        const rememberToggle = document.createElement('input');
+        rememberToggle.type = 'checkbox';
+        rememberToggle.setAttribute('data-auto-sign-ai-control', 'true');
+        rememberToggle.setAttribute('data-auto-sign-survey-remember', 'true');
+        rememberToggle.checked = getSurveyPromptRememberChoice();
+        rememberLabel.appendChild(rememberToggle);
+        rememberLabel.appendChild(document.createTextNode('记住选择（rememberChoice）'));
+        rememberRow.appendChild(rememberLabel);
+
+        const resetSuppressBtn = document.createElement('button');
+        resetSuppressBtn.type = 'button';
+        resetSuppressBtn.setAttribute('data-auto-sign-ai-control', 'true');
+        resetSuppressBtn.innerText = '恢复本次提示';
+        resetSuppressBtn.style.fontSize = '11px';
+        resetSuppressBtn.style.padding = '2px 6px';
+        resetSuppressBtn.style.border = '1px solid #dcdfe6';
+        resetSuppressBtn.style.borderRadius = '4px';
+        resetSuppressBtn.style.backgroundColor = '#fff';
+        resetSuppressBtn.style.color = '#606266';
+        resetSuppressBtn.style.cursor = 'pointer';
+        resetSuppressBtn.style.display = isSurveyPromptSuppressedThisSession() ? 'inline-block' : 'none';
+        resetSuppressBtn.onclick = () => {
+            setSurveyPromptSuppressedThisSession(false);
+            resetSuppressBtn.style.display = 'none';
+            setStatus('已恢复勘察报告弹窗提示', 'success');
+        };
+        rememberRow.appendChild(resetSuppressBtn);
+
+        const renderCapabilityStatus = (capOverride = null) => {
+            const cap = capOverride || getEffectiveAiVisionCapability();
+            const display = getCapabilityStatusDisplay(cap);
+            aiStatusPill.innerText = display.label;
+            aiStatusPill.style.backgroundColor = display.bg;
+            aiStatusPill.style.border = `1px solid ${display.border}`;
+            aiStatusPill.style.color = display.color;
+            aiCapabilityBox.style.backgroundColor = display.bg;
+            aiCapabilityBox.style.border = `1px solid ${display.border}`;
+            aiCapabilityBox.style.color = display.color;
+            const timeLine = cap.checkedAt ? `检测时间：${new Date(cap.checkedAt).toLocaleString()}` : '';
+            const latencyLine = Number.isFinite(cap.latencyMs) ? `耗时：${cap.latencyMs}ms` : '';
+            const metaLine = [cap.model ? `模型：${cap.model}` : '', latencyLine, timeLine].filter(Boolean).join(' ｜ ');
+            aiCapabilityBox.innerText = [
+                `视觉能力状态：${display.label}`,
+                cap.reason,
+                metaLine
+            ].filter(Boolean).join('\n');
+        };
+
+        const persistAiInputs = () => {
+            setAiVisionConfig({
+                baseUrl: baseUrlInput.value,
+                model: modelInput.value,
+                apiKey: apiKeyInput.value,
+                stampHint: stampHintInput.value,
+                minConfidence: Number(minConfInput.value)
+            });
+            setSurveyReportKeywords(keywordsInput.value);
+            renderCapabilityStatus();
+        };
+
+        [baseUrlInput, modelInput, apiKeyInput, stampHintInput, minConfInput, keywordsInput].forEach(input => {
+            input.onchange = persistAiInputs;
+            input.onblur = persistAiInputs;
+        });
+
+        choiceSelect.onchange = () => {
+            const val = choiceSelect.value;
+            if (val === SURVEY_PROMPT_CHOICES.ASK) {
+                setSurveyPromptRememberChoice(false);
+                setSurveyPromptDefaultChoice(SURVEY_PROMPT_CHOICES.ASK);
+                rememberToggle.checked = false;
+            } else {
+                setSurveyPromptRememberChoice(true);
+                setSurveyPromptDefaultChoice(val);
+                rememberToggle.checked = true;
+            }
+            setStatus('已更新勘察报告默认提示策略', 'success');
+        };
+        rememberToggle.onchange = () => {
+            setSurveyPromptRememberChoice(rememberToggle.checked);
+            if (!rememberToggle.checked) {
+                setSurveyPromptDefaultChoice(SURVEY_PROMPT_CHOICES.ASK);
+                choiceSelect.value = SURVEY_PROMPT_CHOICES.ASK;
+            } else if (choiceSelect.value === SURVEY_PROMPT_CHOICES.ASK) {
+                setSurveyPromptDefaultChoice(SURVEY_PROMPT_CHOICES.AI);
+                choiceSelect.value = SURVEY_PROMPT_CHOICES.AI;
+            }
+        };
+
+        const testVisionButton = document.createElement('button');
+        testVisionButton.type = 'button';
+        testVisionButton.setAttribute('data-auto-sign-ai-control', 'true');
+        testVisionButton.setAttribute('data-auto-sign-ai-test-vision', 'true');
+        testVisionButton.innerText = '测试连接 / 检测视觉能力';
+        testVisionButton.style.width = '100%';
+        testVisionButton.style.height = '32px';
+        testVisionButton.style.marginTop = '10px';
+        testVisionButton.style.border = 'none';
+        testVisionButton.style.borderRadius = '6px';
+        testVisionButton.style.backgroundColor = '#409EFF';
+        testVisionButton.style.color = '#fff';
+        testVisionButton.style.fontWeight = '700';
+        testVisionButton.style.cursor = 'pointer';
+        testVisionButton.onclick = async () => {
+            if (isAutoSignRunningState()) {
+                setStatus('运行中：停止后才能测试视觉能力', 'waiting');
+                return;
+            }
+            persistAiInputs();
+            testVisionButton.disabled = true;
+            testVisionButton.innerText = '正在发送测试截图检测视觉能力...';
+            setStatus('正在向内网模型发送多模态测试截图...', 'running');
+            const result = await testAiVisionCapability();
+            testVisionButton.disabled = false;
+            testVisionButton.innerText = '测试连接 / 检测视觉能力';
+            renderCapabilityStatus(result);
+            if (result.status === AI_VISION_CAPABILITY_STATUS.AVAILABLE) {
+                setStatus(`内网视觉能力可用（${result.model}，${result.latencyMs ?? 0}ms）`, 'success');
+            } else {
+                setStatus(`视觉能力检测未通过：${result.reason}`, 'error');
+            }
+        };
+
+        const aiHelp = document.createElement('div');
+        aiHelp.innerText = '仅对命中勘察关键词的文件生效，普通图纸/预算/设计文件不受影响；严格禁止向公网模型外发截图。';
+        aiHelp.style.marginTop = '7px';
+        aiHelp.style.fontSize = '11px';
+        aiHelp.style.color = '#606266';
+        aiHelp.style.lineHeight = '1.45';
+
+        renderCapabilityStatus();
+
+        aiVisionSection.appendChild(aiTitleRow);
+        aiVisionSection.appendChild(aiCapabilityBox);
+        aiVisionSection.appendChild(makeFieldLabel('Base URL（内网 OpenAI 兼容接口）'));
+        aiVisionSection.appendChild(baseUrlInput);
+        aiVisionSection.appendChild(makeFieldLabel('模型名（默认 deepseek-v4.1-flash）'));
+        aiVisionSection.appendChild(modelInput);
+        aiVisionSection.appendChild(makeFieldLabel('API Key'));
+        aiVisionSection.appendChild(apiKeyRow);
+        aiVisionSection.appendChild(makeFieldLabel('勘察报告识别关键词（逗号分隔）'));
+        aiVisionSection.appendChild(keywordsInput);
+        aiVisionSection.appendChild(makeFieldLabel('目标盖章栏位提示'));
+        aiVisionSection.appendChild(stampHintInput);
+        aiVisionSection.appendChild(makeFieldLabel('最低置信度阈值'));
+        aiVisionSection.appendChild(minConfRow);
+        aiVisionSection.appendChild(makeFieldLabel('命中勘察报告默认行为'));
+        aiVisionSection.appendChild(choiceSelect);
+        aiVisionSection.appendChild(rememberRow);
+        aiVisionSection.appendChild(testVisionButton);
+        aiVisionSection.appendChild(aiHelp);
+
+        // ==================== 本地签章台账留痕区 ====================
+        const ledgerSection = document.createElement('div');
+        ledgerSection.setAttribute('data-auto-sign-ledger-section', 'true');
+        ledgerSection.style.marginTop = '10px';
+        ledgerSection.style.padding = '10px';
+        ledgerSection.style.border = '1px solid #ebeef5';
+        ledgerSection.style.borderRadius = '8px';
+        ledgerSection.style.backgroundColor = '#fff';
+
+        const ledgerLabel = document.createElement('div');
+        ledgerLabel.innerText = '本地签章台账（准确率统计）';
+        ledgerLabel.style.marginBottom = '6px';
+        ledgerLabel.style.fontWeight = '700';
+        ledgerLabel.style.color = '#303133';
+
+        const ledgerStats = getSignAuditLedgerStats();
+        const ledgerSummary = document.createElement('div');
+        ledgerSummary.setAttribute('data-auto-sign-ledger-summary', 'true');
+        ledgerSummary.style.fontSize = '11px';
+        ledgerSummary.style.color = '#606266';
+        ledgerSummary.style.marginBottom = '8px';
+        ledgerSummary.innerText = `累计 ${ledgerStats.total} 条 · AI 成功 ${ledgerStats.aiSuccess} · 回退/失败 ${ledgerStats.aiFailedOrFallback} · AI 采纳率 ${ledgerStats.aiAdoptionRate}%`;
+
+        const ledgerActionRow = document.createElement('div');
+        ledgerActionRow.style.display = 'grid';
+        ledgerActionRow.style.gridTemplateColumns = '1fr 1fr';
+        ledgerActionRow.style.gap = '6px';
+
+        const viewLedgerBtn = document.createElement('button');
+        viewLedgerBtn.type = 'button';
+        viewLedgerBtn.setAttribute('data-auto-sign-ledger-view', 'true');
+        viewLedgerBtn.innerText = '查看台账';
+        viewLedgerBtn.style.height = '30px';
+        viewLedgerBtn.style.border = '1px solid #409EFF';
+        viewLedgerBtn.style.borderRadius = '6px';
+        viewLedgerBtn.style.backgroundColor = '#ecf5ff';
+        viewLedgerBtn.style.color = '#1677d2';
+        viewLedgerBtn.style.fontWeight = '600';
+        viewLedgerBtn.style.cursor = 'pointer';
+        viewLedgerBtn.onclick = openSignAuditLedgerModal;
+
+        const exportLedgerBtn = document.createElement('button');
+        exportLedgerBtn.type = 'button';
+        exportLedgerBtn.setAttribute('data-auto-sign-ledger-export', 'true');
+        exportLedgerBtn.innerText = '导出 CSV';
+        exportLedgerBtn.style.height = '30px';
+        exportLedgerBtn.style.border = '1px solid #dcdfe6';
+        exportLedgerBtn.style.borderRadius = '6px';
+        exportLedgerBtn.style.backgroundColor = '#fff';
+        exportLedgerBtn.style.color = '#303133';
+        exportLedgerBtn.style.fontWeight = '600';
+        exportLedgerBtn.style.cursor = 'pointer';
+        exportLedgerBtn.onclick = exportSignAuditLedgerCsv;
+
+        ledgerActionRow.appendChild(viewLedgerBtn);
+        ledgerActionRow.appendChild(exportLedgerBtn);
+        ledgerSection.appendChild(ledgerLabel);
+        ledgerSection.appendChild(ledgerSummary);
+        ledgerSection.appendChild(ledgerActionRow);
+
         panel.appendChild(positionSection);
+        panel.appendChild(aiVisionSection);
         panel.appendChild(querySection);
         panel.appendChild(timeoutSection);
+        panel.appendChild(ledgerSection);
         panel.appendChild(feedbackSection);
         panel.appendChild(disabledHint);
         document.body.appendChild(panel);
@@ -1634,10 +4520,13 @@
     function exportAutoSignLogs() {
         try {
             const logs = JSON.parse(sessionStorage.getItem(AUTO_SIGN_LOG_KEY) || '[]');
+            const aiCfg = getAiVisionConfig();
+            const aiCap = getEffectiveAiVisionCapability(aiCfg);
+            const ledgerStats = getSignAuditLedgerStats();
             const lines = [
                 'Autosign 问题日志',
                 `导出时间：${new Date().toLocaleString()}`,
-                '脚本版本：1.1.9',
+                '脚本版本：1.1.10-beta',
                 `当前页面：${getSafeLogUrl()}`,
                 `页面类型：${getPageTypeForLog()}`,
                 `浏览器：${navigator.userAgent}`,
@@ -1646,6 +4535,8 @@
                 `查询间隔：${getQueryIntervalSeconds()} 秒`,
                 `文件加载超时：${getNextFileTimeoutMinutes()} 分钟`,
                 `批次已提交标记：${hasSubmittedBatchOnce() ? '是' : '否'}`,
+                `勘察AI视觉模型：${aiCfg.model}（状态：${getCapabilityStatusDisplay(aiCap).label}，地址已配置：${aiCfg.baseUrl ? '是' : '否'}，Key已配置：${aiCfg.apiKey ? '是' : '否'}）`,
+                `本地签章台账：累计 ${ledgerStats.total} 条（AI成功 ${ledgerStats.aiSuccess} / 锚点 ${ledgerStats.anchorFallback} / 手动 ${ledgerStats.manualCount}）`,
                 '',
                 '最近日志：',
                 ...(logs.length ? logs.filter(item => !item.event).map(formatAutoSignLogItem) : ['暂无日志']),
@@ -2996,6 +5887,13 @@
                 setStatus('签名模块未出现，请检查浏览器是否拦截弹窗');
                 return false;
             }
+            const surveyDetection = detectSurveyReportDocument();
+            if (surveyDetection.isSurveyReport) {
+                const surveyOutcome = await handleSurveyReportSignProcess(signatureModuleNow, surveyDetection);
+                if (surveyOutcome && surveyOutcome.handled) {
+                    return Boolean(surveyOutcome.signed);
+                }
+            }
             const signTarget = await getCurrentSignTarget();
             if (!signTarget) {
                 return false;
@@ -3078,6 +5976,7 @@
         if (settingsPanel) closeSettingsPanel();
         if (badge) badge.remove();
         removePositionTemplateReview();
+        removeSurveyUiOverlays(true);
         statusBadge = null;
     }
 
@@ -3283,6 +6182,7 @@
         isRunning = false;
         releaseWakeLock();
         stopAutoCloseMessageBox();
+        removeSurveyUiOverlays(true);
         resetSignEntryClickedFlags();
         setStatus('已停止', 'idle', !repeatedStop);
         
