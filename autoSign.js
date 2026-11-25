@@ -43,6 +43,7 @@
     const AI_VISION_STAMP_HINT_KEY = 'autoSignAiVisionStampHint';
     const AI_VISION_MIN_CONFIDENCE_KEY = 'autoSignAiVisionMinConfidence';
     const AI_VISION_TIMEOUT_MS_KEY = 'autoSignAiVisionTimeoutMs';
+    const AI_VISION_CAPTURE_QUALITY_KEY = 'autoSignAiVisionCaptureQuality';
     const AI_VISION_CAPABILITY_CACHE_KEY = 'autoSignAiVisionCapabilityCache';
     const SIGN_AUDIT_LEDGER_KEY = 'autoSignAuditLedger';
     const LOCAL_SIGNED_FILE_ATTR = 'data-auto-sign-locally-signed';
@@ -52,9 +53,14 @@
     const DEFAULT_AI_VISION_SIGNING_ROLE = '设计';
     const DEFAULT_AI_VISION_SLOT_TYPE_PREF = 'auto';
     const DEFAULT_AI_VISION_MIN_CONFIDENCE = 0.75;
-    const DEFAULT_AI_VISION_TIMEOUT_MS = 20000;
+    const DEFAULT_AI_VISION_TIMEOUT_MS = 9000;
+    const DEFAULT_AI_VISION_CAPTURE_QUALITY = 'light';
     const DEFAULT_AI_VISION_STAMP_HINT = '';
     const AI_VISION_PROBE_CODE = 'SIGN-OK-41';
+    const AI_VISION_CAPTURE_QUALITIES = Object.freeze({
+        light: Object.freeze({ value: 'light', label: '轻量（≤1024px 长边，推荐默认 · 更快）', maxSide: 1024 }),
+        high: Object.freeze({ value: 'high', label: '高清（≥1600px 长边 · 密排/倾斜扫描）', maxSide: 1600 })
+    });
     const AI_VISION_SLOT_TYPES = Object.freeze({
         SIGNATURE: 'signature',
         SEAL: 'seal'
@@ -1011,12 +1017,24 @@
         return '未标明';
     }
 
+    function normalizeCaptureQuality(quality) {
+        const candidate = String(quality || '').trim().toLowerCase();
+        return Object.prototype.hasOwnProperty.call(AI_VISION_CAPTURE_QUALITIES, candidate)
+            ? candidate
+            : DEFAULT_AI_VISION_CAPTURE_QUALITY;
+    }
+
+    function getCaptureQualityPreset(quality) {
+        return AI_VISION_CAPTURE_QUALITIES[normalizeCaptureQuality(quality)] || AI_VISION_CAPTURE_QUALITIES.light;
+    }
+
     function getAiVisionConfig() {
         const baseUrl = normalizeAiBaseUrl(readDualStorageString(AI_VISION_BASE_URL_KEY, ''));
         const model = readDualStorageString(AI_VISION_MODEL_KEY, DEFAULT_AI_VISION_MODEL).trim() || DEFAULT_AI_VISION_MODEL;
         const apiKey = readDualStorageString(AI_VISION_API_KEY_KEY, '').trim();
         const signingRole = normalizeSigningRole(readDualStorageString(AI_VISION_SIGNING_ROLE_KEY, DEFAULT_AI_VISION_SIGNING_ROLE));
         const slotTypePref = normalizeSlotTypePref(readDualStorageString(AI_VISION_SLOT_TYPE_PREF_KEY, DEFAULT_AI_VISION_SLOT_TYPE_PREF));
+        const captureQuality = normalizeCaptureQuality(readDualStorageString(AI_VISION_CAPTURE_QUALITY_KEY, DEFAULT_AI_VISION_CAPTURE_QUALITY));
         const stampHint = readDualStorageString(AI_VISION_STAMP_HINT_KEY, DEFAULT_AI_VISION_STAMP_HINT).trim();
         const rawMinConfidence = Number(readDualStorageString(AI_VISION_MIN_CONFIDENCE_KEY, String(DEFAULT_AI_VISION_MIN_CONFIDENCE)));
         const minConfidence = Number.isFinite(rawMinConfidence)
@@ -1024,9 +1042,9 @@
             : DEFAULT_AI_VISION_MIN_CONFIDENCE;
         const rawTimeoutMs = Number(readDualStorageString(AI_VISION_TIMEOUT_MS_KEY, String(DEFAULT_AI_VISION_TIMEOUT_MS)));
         const timeoutMs = Number.isFinite(rawTimeoutMs)
-            ? Math.round(clampNumber(rawTimeoutMs, 3000, 60000))
+            ? Math.round(clampNumber(rawTimeoutMs, 3000, 30000))
             : DEFAULT_AI_VISION_TIMEOUT_MS;
-        return { baseUrl, model, apiKey, signingRole, slotTypePref, stampHint, minConfidence, timeoutMs };
+        return { baseUrl, model, apiKey, signingRole, slotTypePref, captureQuality, stampHint, minConfidence, timeoutMs };
     }
 
     function setAiVisionConfig(partial = {}) {
@@ -1037,12 +1055,13 @@
             apiKey: partial.apiKey !== undefined ? String(partial.apiKey || '').trim() : current.apiKey,
             signingRole: partial.signingRole !== undefined ? normalizeSigningRole(partial.signingRole) : current.signingRole,
             slotTypePref: partial.slotTypePref !== undefined ? normalizeSlotTypePref(partial.slotTypePref) : current.slotTypePref,
+            captureQuality: partial.captureQuality !== undefined ? normalizeCaptureQuality(partial.captureQuality) : current.captureQuality,
             stampHint: partial.stampHint !== undefined ? String(partial.stampHint || '').trim() : current.stampHint,
             minConfidence: partial.minConfidence !== undefined
                 ? Math.round(clampNumber(Number(partial.minConfidence) || DEFAULT_AI_VISION_MIN_CONFIDENCE, 0.5, 0.98) * 100) / 100
                 : current.minConfidence,
             timeoutMs: partial.timeoutMs !== undefined
-                ? Math.round(clampNumber(Number(partial.timeoutMs) || DEFAULT_AI_VISION_TIMEOUT_MS, 3000, 60000))
+                ? Math.round(clampNumber(Number(partial.timeoutMs) || DEFAULT_AI_VISION_TIMEOUT_MS, 3000, 30000))
                 : current.timeoutMs
         };
         writeDualStorageValue(AI_VISION_BASE_URL_KEY, next.baseUrl);
@@ -1050,6 +1069,7 @@
         writeDualStorageValue(AI_VISION_API_KEY_KEY, next.apiKey);
         writeDualStorageValue(AI_VISION_SIGNING_ROLE_KEY, next.signingRole);
         writeDualStorageValue(AI_VISION_SLOT_TYPE_PREF_KEY, next.slotTypePref);
+        writeDualStorageValue(AI_VISION_CAPTURE_QUALITY_KEY, next.captureQuality);
         writeDualStorageValue(AI_VISION_STAMP_HINT_KEY, next.stampHint);
         writeDualStorageValue(AI_VISION_MIN_CONFIDENCE_KEY, String(next.minConfidence));
         writeDualStorageValue(AI_VISION_TIMEOUT_MS_KEY, String(next.timeoutMs));
@@ -1464,11 +1484,20 @@
         return '';
     }
 
-    function sendAiVisionChatCompletion(config, messages, timeoutMs = DEFAULT_AI_VISION_TIMEOUT_MS) {
+    let activeSurveyCancelContext = null;
+
+    function nowPerfMs() {
+        return (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+    }
+
+    function sendAiVisionChatCompletion(config, messages, timeoutMs = DEFAULT_AI_VISION_TIMEOUT_MS, cancelContext = null) {
         const cfg = config || getAiVisionConfig();
         const urlCheck = isAllowedIntranetVisionUrl(cfg.baseUrl);
         if (!urlCheck.allowed) {
-            return Promise.resolve({ ok: false, errorCode: urlCheck.code, reason: urlCheck.reason, status: 0 });
+            return Promise.resolve({ ok: false, errorCode: urlCheck.code, reason: urlCheck.reason, status: 0, latencyMs: 0 });
+        }
+        if (cancelContext?.cancelled) {
+            return Promise.resolve({ ok: false, cancelled: true, errorCode: 'cancelled', reason: '用户已取消本次 AI 定位', status: 0, latencyMs: 0 });
         }
         const endpoint = buildAiChatCompletionsUrl(cfg.baseUrl);
         const headers = { 'Content-Type': 'application/json' };
@@ -1481,7 +1510,8 @@
             max_tokens: 512,
             messages
         });
-        const startedAt = Date.now();
+        const startedPerf = nowPerfMs();
+        const getElapsed = () => Math.round((nowPerfMs() - startedPerf) * 100) / 100;
 
         const mapHttpFailure = (status, responseText) => {
             let apiMessage = '';
@@ -1507,19 +1537,29 @@
 
         if (typeof GM_xmlhttpRequest === 'function') {
             return new Promise(resolve => {
+                let settled = false;
+                const finish = res => {
+                    if (settled) return;
+                    settled = true;
+                    resolve(res);
+                };
                 try {
-                    GM_xmlhttpRequest({
+                    const reqHandle = GM_xmlhttpRequest({
                         method: 'POST',
                         url: endpoint,
                         headers,
                         data: payload,
                         timeout: timeoutMs,
                         onload: response => {
-                            const latencyMs = Date.now() - startedAt;
+                            const latencyMs = getElapsed();
+                            if (cancelContext?.cancelled) {
+                                finish({ ok: false, cancelled: true, errorCode: 'cancelled', status: 0, latencyMs, reason: '用户已取消本次 AI 定位' });
+                                return;
+                            }
                             if (response.status >= 200 && response.status < 300) {
                                 try {
                                     const data = JSON.parse(response.responseText || '{}');
-                                    resolve({
+                                    finish({
                                         ok: true,
                                         status: response.status,
                                         latencyMs,
@@ -1527,30 +1567,58 @@
                                         content: extractAssistantMessageText(data)
                                     });
                                 } catch (parseError) {
-                                    resolve({ ok: false, errorCode: 'invalid_json', status: response.status, latencyMs, reason: '模型接口返回内容不是合法 JSON' });
+                                    finish({ ok: false, errorCode: 'invalid_json', status: response.status, latencyMs, reason: '模型接口返回内容不是合法 JSON' });
                                 }
                                 return;
                             }
-                            resolve({ ...mapHttpFailure(response.status, response.responseText), latencyMs });
+                            finish({ ...mapHttpFailure(response.status, response.responseText), latencyMs });
                         },
                         ontimeout: () => {
-                            resolve({ ok: false, errorCode: 'timeout', status: 0, latencyMs: Date.now() - startedAt, reason: `请求超时（超过 ${Math.round(timeoutMs / 1000)} 秒），请检查内网服务响应速度` });
+                            finish({ ok: false, errorCode: 'timeout', status: 0, latencyMs: getElapsed(), reason: `单页视觉请求超时（超过 ${Math.round(timeoutMs / 1000)} 秒）` });
+                        },
+                        onabort: () => {
+                            finish({ ok: false, cancelled: true, errorCode: 'cancelled', status: 0, latencyMs: getElapsed(), reason: '用户已取消本次 AI 定位' });
                         },
                         onerror: () => {
-                            resolve({ ok: false, errorCode: 'network_error', status: 0, latencyMs: Date.now() - startedAt, reason: '无法连接到内网视觉模型服务（网络断开、端口不可达或被拦截）' });
+                            if (cancelContext?.cancelled) {
+                                finish({ ok: false, cancelled: true, errorCode: 'cancelled', status: 0, latencyMs: getElapsed(), reason: '用户已取消本次 AI 定位' });
+                                return;
+                            }
+                            finish({ ok: false, errorCode: 'network_error', status: 0, latencyMs: getElapsed(), reason: '无法连接到内网视觉模型服务（网络断开、端口不可达或被拦截）' });
                         }
                     });
+                    if (cancelContext && Array.isArray(cancelContext.abortFns)) {
+                        cancelContext.abortFns.push(() => {
+                            try { reqHandle && typeof reqHandle.abort === 'function' && reqHandle.abort(); } catch (e) {}
+                            finish({ ok: false, cancelled: true, errorCode: 'cancelled', status: 0, latencyMs: getElapsed(), reason: '用户已取消本次 AI 定位' });
+                        });
+                    }
                 } catch (error) {
-                    resolve({ ok: false, errorCode: 'request_exception', status: 0, latencyMs: Date.now() - startedAt, reason: `发送请求失败：${error?.message || '未知错误'}` });
+                    finish({ ok: false, errorCode: 'request_exception', status: 0, latencyMs: getElapsed(), reason: `发送请求失败：${error?.message || '未知错误'}` });
                 }
             });
         }
 
         return new Promise(resolve => {
+            let settled = false;
+            const finish = res => {
+                if (settled) return;
+                settled = true;
+                resolve(res);
+            };
             const controller = typeof AbortController === 'function' ? new AbortController() : null;
+            let timedOut = false;
             const timer = setTimeout(() => {
+                timedOut = true;
                 try { controller && controller.abort(); } catch (e) {}
             }, timeoutMs);
+            if (cancelContext && Array.isArray(cancelContext.abortFns)) {
+                cancelContext.abortFns.push(() => {
+                    clearTimeout(timer);
+                    try { controller && controller.abort(); } catch (e) {}
+                    finish({ ok: false, cancelled: true, errorCode: 'cancelled', status: 0, latencyMs: getElapsed(), reason: '用户已取消本次 AI 定位' });
+                });
+            }
             fetch(endpoint, {
                 method: 'POST',
                 headers,
@@ -1559,12 +1627,16 @@
             })
                 .then(async response => {
                     clearTimeout(timer);
-                    const latencyMs = Date.now() - startedAt;
+                    const latencyMs = getElapsed();
+                    if (cancelContext?.cancelled) {
+                        finish({ ok: false, cancelled: true, errorCode: 'cancelled', status: 0, latencyMs, reason: '用户已取消本次 AI 定位' });
+                        return;
+                    }
                     const text = await response.text();
                     if (response.ok) {
                         try {
                             const data = JSON.parse(text || '{}');
-                            resolve({
+                            finish({
                                 ok: true,
                                 status: response.status,
                                 latencyMs,
@@ -1572,20 +1644,24 @@
                                 content: extractAssistantMessageText(data)
                             });
                         } catch (parseError) {
-                            resolve({ ok: false, errorCode: 'invalid_json', status: response.status, latencyMs, reason: '模型接口返回内容不是合法 JSON' });
+                            finish({ ok: false, errorCode: 'invalid_json', status: response.status, latencyMs, reason: '模型接口返回内容不是合法 JSON' });
                         }
                         return;
                     }
-                    resolve({ ...mapHttpFailure(response.status, text), latencyMs });
+                    finish({ ...mapHttpFailure(response.status, text), latencyMs });
                 })
                 .catch(error => {
                     clearTimeout(timer);
-                    const latencyMs = Date.now() - startedAt;
-                    if (error?.name === 'AbortError') {
-                        resolve({ ok: false, errorCode: 'timeout', status: 0, latencyMs, reason: `请求超时（超过 ${Math.round(timeoutMs / 1000)} 秒），请检查内网服务响应速度` });
+                    const latencyMs = getElapsed();
+                    if (cancelContext?.cancelled) {
+                        finish({ ok: false, cancelled: true, errorCode: 'cancelled', status: 0, latencyMs, reason: '用户已取消本次 AI 定位' });
                         return;
                     }
-                    resolve({ ok: false, errorCode: 'network_error', status: 0, latencyMs, reason: '无法连接到内网视觉模型服务（网络断开、端口不可达或跨域受限）' });
+                    if (timedOut || error?.name === 'AbortError') {
+                        finish({ ok: false, errorCode: 'timeout', status: 0, latencyMs, reason: `单页视觉请求超时（超过 ${Math.round(timeoutMs / 1000)} 秒）` });
+                        return;
+                    }
+                    finish({ ok: false, errorCode: 'network_error', status: 0, latencyMs, reason: '无法连接到内网视觉模型服务（网络断开、端口不可达或跨域受限）' });
                 });
         });
     }
@@ -1758,19 +1834,24 @@
         return bestPage;
     }
 
-    function captureFormRegionScreenshot(targetCanvas, targetCanvasBox, pageNumber = 1, totalPages = 1) {
+    function captureFormRegionScreenshot(targetCanvas, targetCanvasBox, pageNumber = 1, totalPages = 1, options = {}) {
+        const renderStart = nowPerfMs();
         if (!targetCanvas || !targetCanvas.width || !targetCanvas.height) {
-            return { ok: false, reasonCode: 'missing_canvas', reason: '未找到可用的表单签章画布' };
+            return { ok: false, reasonCode: 'missing_canvas', reason: '未找到可用的表单签章画布', tRenderMs: 0 };
         }
         const cssRect = targetCanvas.getBoundingClientRect();
         if (cssRect.width <= 0 || cssRect.height <= 0) {
-            return { ok: false, reasonCode: 'hidden_canvas', reason: '签章画布当前不可见，无法截取区域图像' };
+            return { ok: false, reasonCode: 'hidden_canvas', reason: '签章画布当前不可见，无法截取区域图像', tRenderMs: 0 };
         }
         const dprX = targetCanvas.width / cssRect.width;
         const dprY = targetCanvas.height / cssRect.height;
         const effectiveDpr = Math.max(dprX, dprY, window.devicePixelRatio || 1);
-        const maxSide = 1600;
-        const scale = Math.min(1, maxSide / Math.max(targetCanvas.width, targetCanvas.height));
+        const preset = getCaptureQualityPreset(options.captureQuality || getAiVisionConfig().captureQuality);
+        const maxSide = Number(options.maxSide) > 0 ? Number(options.maxSide) : preset.maxSide;
+        const nativeMax = Math.max(targetCanvas.width, targetCanvas.height);
+        const scale = preset.value === 'high' && nativeMax < maxSide
+            ? (maxSide / nativeMax)
+            : Math.min(1, maxSide / nativeMax);
         const outputWidth = Math.max(1, Math.round(targetCanvas.width * scale));
         const outputHeight = Math.max(1, Math.round(targetCanvas.height * scale));
 
@@ -1846,11 +1927,17 @@
             });
 
             const dataUrl = offscreen.toDataURL('image/png');
+            const tRenderMs = Math.round((nowPerfMs() - renderStart) * 100) / 100;
+            const imageBytes = Math.round((dataUrl.length - 'data:image/png;base64,'.length) * 0.75);
             return {
                 ok: true,
                 dataUrl,
                 imageWidth: outputWidth,
                 imageHeight: outputHeight,
+                imageBytes,
+                tRenderMs,
+                captureQuality: preset.value,
+                maxSide,
                 cssRect: { left: cssRect.left, top: cssRect.top, width: cssRect.width, height: cssRect.height },
                 dpr: Math.round(effectiveDpr * 100) / 100,
                 pageNumber,
@@ -1861,9 +1948,24 @@
             return {
                 ok: false,
                 reasonCode: 'canvas_tainted',
-                reason: `表单画布截图导出失败（可能受跨域限制）：${error?.message || 'SecurityError'}`
+                reason: `表单画布截图导出失败（可能受跨域限制）：${error?.message || 'SecurityError'}`,
+                tRenderMs: Math.round((nowPerfMs() - renderStart) * 100) / 100
             };
         }
+    }
+
+    async function preRenderSurveyPageScreenshots(scanOrder, captureQuality) {
+        const startedAt = nowPerfMs();
+        const captures = await Promise.all(scanOrder.map(page => new Promise(resolve => {
+            setTimeout(() => {
+                const capture = captureFormRegionScreenshot(page.canvas, page.canvasBox, page.pageNumber, page.totalPages, { captureQuality });
+                resolve({ page, capture });
+            }, 0);
+        })));
+        return {
+            captures,
+            totalPreRenderMs: Math.round((nowPerfMs() - startedAt) * 100) / 100
+        };
     }
 
     function collectPageTextContext(detection, targetCanvasBox) {
@@ -2416,6 +2518,12 @@
     }
 
     function removeSurveyUiOverlays(cancelPending = false) {
+        if (cancelPending && activeSurveyCancelContext && !activeSurveyCancelContext.cancelled) {
+            activeSurveyCancelContext.cancelled = true;
+            const aborters = activeSurveyCancelContext.abortFns.slice();
+            activeSurveyCancelContext.abortFns.length = 0;
+            aborters.forEach(fn => { try { fn(); } catch (e) {} });
+        }
         if (cancelPending && typeof activeSurveyModalResolver === 'function') {
             const resolver = activeSurveyModalResolver;
             activeSurveyModalResolver = null;
@@ -2423,6 +2531,7 @@
         }
         [
             'div[data-auto-sign-survey-prompt]',
+            'div[data-auto-sign-ai-progress-panel]',
             'div[data-auto-sign-ai-preview-overlay]',
             'div[data-auto-sign-ai-preview-panel]',
             'div[data-auto-sign-ai-fallback-banner]',
@@ -3238,102 +3347,763 @@
         });
     }
 
+    function createSurveyProgressPanel(pages, config, onCancel) {
+        document.querySelector('div[data-auto-sign-ai-progress-panel]')?.remove();
+        const startedAt = nowPerfMs();
+        const total = pages.length;
+        const pageStates = new Map();
+        pages.forEach(p => pageStates.set(p.pageNumber, { status: 'pending', text: '等待中' }));
+
+        const panel = document.createElement('div');
+        panel.setAttribute('data-auto-sign-ai-progress-panel', 'true');
+        panel.style.position = 'fixed';
+        panel.style.right = '20px';
+        panel.style.top = '64px';
+        panel.style.zIndex = '10014';
+        panel.style.width = '368px';
+        panel.style.maxWidth = '92vw';
+        panel.style.padding = '14px 16px';
+        panel.style.backgroundColor = '#fff';
+        panel.style.border = '1.5px solid #91caff';
+        panel.style.borderRadius = '10px';
+        panel.style.boxShadow = '0 14px 36px rgba(15, 23, 42, 0.22)';
+        panel.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+        panel.style.fontSize = '12px';
+        panel.style.color = '#303133';
+
+        const header = document.createElement('div');
+        header.style.display = 'flex';
+        header.style.alignItems = 'center';
+        header.style.justifyContent = 'space-between';
+        const title = document.createElement('div');
+        title.style.fontSize = '14px';
+        title.style.fontWeight = '700';
+        title.style.color = '#1677d2';
+        title.innerText = `AI 视觉定位中（角色：${config.signingRole}）`;
+        const elapsedEl = document.createElement('span');
+        elapsedEl.setAttribute('data-auto-sign-ai-progress-elapsed', 'true');
+        elapsedEl.style.fontSize = '11px';
+        elapsedEl.style.color = '#606266';
+        elapsedEl.innerText = '0.0s';
+        header.appendChild(title);
+        header.appendChild(elapsedEl);
+
+        const summaryEl = document.createElement('div');
+        summaryEl.setAttribute('data-auto-sign-ai-progress-summary', 'true');
+        summaryEl.style.marginTop = '8px';
+        summaryEl.style.fontWeight = '600';
+        summaryEl.style.color = '#1f2d3d';
+        summaryEl.innerText = `准备并行预渲染 ${total} 页截图...`;
+
+        const barTrack = document.createElement('div');
+        barTrack.style.marginTop = '8px';
+        barTrack.style.height = '8px';
+        barTrack.style.borderRadius = '999px';
+        barTrack.style.backgroundColor = '#ebeef5';
+        barTrack.style.overflow = 'hidden';
+        const barFill = document.createElement('div');
+        barFill.style.height = '100%';
+        barFill.style.width = '5%';
+        barFill.style.backgroundColor = '#409EFF';
+        barFill.style.transition = 'width 0.2s ease';
+        barTrack.appendChild(barFill);
+
+        const listEl = document.createElement('div');
+        listEl.setAttribute('data-auto-sign-ai-progress-list', 'true');
+        listEl.style.marginTop = '10px';
+        listEl.style.maxHeight = '190px';
+        listEl.style.overflowY = 'auto';
+        listEl.style.padding = '6px 8px';
+        listEl.style.borderRadius = '6px';
+        listEl.style.backgroundColor = '#f5f7fa';
+        listEl.style.lineHeight = '1.65';
+        listEl.style.fontSize = '11px';
+
+        const metaNote = document.createElement('div');
+        metaNote.style.marginTop = '8px';
+        metaNote.style.fontSize = '11px';
+        metaNote.style.color = '#606266';
+        const preset = getCaptureQualityPreset(config.captureQuality);
+        metaNote.innerText = `档位：${preset.value === 'light' ? '轻量(≤1024px)' : '高清(≥1600px)'} ｜ 单页超时：${Math.round(config.timeoutMs / 1000)}s（超时不拖住后续页）`;
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.setAttribute('data-auto-sign-ai-cancel-locate', 'true');
+        cancelBtn.innerText = '取消本次 AI 定位';
+        cancelBtn.style.width = '100%';
+        cancelBtn.style.height = '32px';
+        cancelBtn.style.marginTop = '10px';
+        cancelBtn.style.border = '1px solid #f56c6c';
+        cancelBtn.style.borderRadius = '6px';
+        cancelBtn.style.backgroundColor = '#fff';
+        cancelBtn.style.color = '#d93025';
+        cancelBtn.style.fontWeight = '700';
+        cancelBtn.style.cursor = 'pointer';
+        cancelBtn.onclick = () => {
+            cancelBtn.disabled = true;
+            cancelBtn.innerText = '正在取消（保留已定位页预览）...';
+            onCancel && onCancel();
+        };
+
+        panel.appendChild(header);
+        panel.appendChild(summaryEl);
+        panel.appendChild(barTrack);
+        panel.appendChild(listEl);
+        panel.appendChild(metaNote);
+        panel.appendChild(cancelBtn);
+        document.body.appendChild(panel);
+
+        const renderList = () => {
+            listEl.innerText = pages
+                .map(p => {
+                    const st = pageStates.get(p.pageNumber) || { text: '等待中' };
+                    return `第 ${p.pageNumber}/${total} 页：${st.text}`;
+                })
+                .join('\n');
+        };
+        renderList();
+
+        const elapsedTimer = setInterval(() => {
+            elapsedEl.innerText = `${((nowPerfMs() - startedAt) / 1000).toFixed(1)}s`;
+        }, 200);
+
+        return {
+            update(info = {}) {
+                if (info.pageNumber && info.pageText) {
+                    pageStates.set(info.pageNumber, { status: info.pageStatus || 'processing', text: info.pageText });
+                }
+                if (info.summaryText) {
+                    summaryEl.innerText = info.summaryText;
+                }
+                if (Number.isFinite(info.completedCount)) {
+                    const pct = Math.max(5, Math.min(100, Math.round((info.completedCount / Math.max(1, total)) * 100)));
+                    barFill.style.width = `${pct}%`;
+                }
+                elapsedEl.innerText = `${((nowPerfMs() - startedAt) / 1000).toFixed(1)}s`;
+                renderList();
+            },
+            close() {
+                clearInterval(elapsedTimer);
+                panel.remove();
+            }
+        };
+    }
+
+    function showMultiPageAiPreviewOverlay(multiContext) {
+        removeSurveyUiOverlays(true);
+        const {
+            matchedPages,
+            timedOutPages = [],
+            cancelledPages = [],
+            partialCancelled = false,
+            signingRole,
+            modelName,
+            totalPages,
+            sourceLabel
+        } = multiContext;
+        if (!Array.isArray(matchedPages) || !matchedPages.length) {
+            return Promise.resolve({ confirmed: false, action: 'cancel', items: [] });
+        }
+
+        const previewMountStart = nowPerfMs();
+        const itemsState = matchedPages.map(entry => ({
+            page: entry.page,
+            capture: entry.capture,
+            parsed: entry.parsed,
+            localCheck: entry.localCheck,
+            tRenderMs: entry.tRenderMs,
+            tVisionMs: entry.tVisionMs,
+            tParseMs: entry.tParseMs,
+            xNorm: clampNumber(entry.parsed.xNorm, 0.02, 0.98),
+            yNorm: clampNumber(entry.parsed.yNorm, 0.02, 0.98),
+            overlayEl: null,
+            positionOverlay: null
+        }));
+
+        let activeItemIdx = 0;
+        const firstBox = itemsState[0].page.canvasBox;
+        try { firstBox.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' }); } catch (e) {}
+
+        return new Promise(resolve => {
+            activeSurveyModalResolver = resolve;
+            const dragCleanups = [];
+
+            const panel = document.createElement('div');
+            panel.setAttribute('data-auto-sign-ai-preview-panel', 'true');
+            panel.style.position = 'fixed';
+            panel.style.right = '20px';
+            panel.style.top = '64px';
+            panel.style.zIndex = '10012';
+            panel.style.width = '372px';
+            panel.style.maxWidth = '92vw';
+            panel.style.maxHeight = 'calc(100vh - 90px)';
+            panel.style.overflowY = 'auto';
+            panel.style.padding = '14px 16px';
+            panel.style.backgroundColor = '#fff';
+            panel.style.border = '1px solid #b3d8ff';
+            panel.style.borderRadius = '10px';
+            panel.style.boxShadow = '0 14px 34px rgba(15, 23, 42, 0.22)';
+            panel.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+            panel.style.fontSize = '12px';
+            panel.style.color = '#303133';
+
+            const panelTitle = document.createElement('div');
+            panelTitle.style.fontSize = '14px';
+            panelTitle.style.fontWeight = '700';
+            panelTitle.style.color = '#1677d2';
+            panelTitle.style.marginBottom = '8px';
+            panelTitle.innerText = sourceLabel
+                || (itemsState.length > 1
+                    ? `AI 视觉定位落章前预览（已命中 ${itemsState.length} 页，请确认）`
+                    : 'AI 视觉定位落章前预览（请确认）');
+
+            const coordLine = document.createElement('div');
+            coordLine.setAttribute('data-auto-sign-ai-preview-coords', 'true');
+            coordLine.style.padding = '7px 9px';
+            coordLine.style.borderRadius = '6px';
+            coordLine.style.backgroundColor = '#f5f7fa';
+            coordLine.style.lineHeight = '1.55';
+
+            const reasonBox = document.createElement('div');
+            reasonBox.style.marginTop = '8px';
+            reasonBox.style.padding = '7px 9px';
+            reasonBox.style.borderRadius = '6px';
+            reasonBox.style.backgroundColor = '#ecf5ff';
+            reasonBox.style.color = '#1f2d3d';
+            reasonBox.style.lineHeight = '1.5';
+
+            const checkBox = document.createElement('div');
+            checkBox.style.marginTop = '8px';
+            checkBox.style.padding = '6px 9px';
+            checkBox.style.borderRadius = '6px';
+            checkBox.style.backgroundColor = '#f0f9eb';
+            checkBox.style.color = '#237804';
+            checkBox.style.lineHeight = '1.45';
+
+            const updateActiveSummary = () => {
+                const item = itemsState[activeItemIdx];
+                const { parsed, page, capture, localCheck } = item;
+                const confText = Number.isFinite(parsed.confidence) ? `${Math.round(parsed.confidence * 100)}%` : '-';
+                const scaleBase = parsed.scaleBase || { width: capture.imageWidth, height: capture.imageHeight };
+                const scaleText = scaleBase?.width && scaleBase?.height ? `（图像基准 ${scaleBase.width}×${scaleBase.height}）` : '';
+                coordLine.innerText = [
+                    `签署角色：${signingRole || DEFAULT_AI_VISION_SIGNING_ROLE} ｜ 栏位类型：${getSlotTypeLabel(parsed.slotType)}`,
+                    `模型：${modelName || DEFAULT_AI_VISION_MODEL} ｜ 置信度：${confText} ｜ 第 ${page.pageNumber}/${totalPages} 页`,
+                    `归一化中心坐标：(${item.xNorm.toFixed(3)}, ${item.yNorm.toFixed(3)})${scaleText}`,
+                    parsed.targetSlot ? `目标栏位：${parsed.targetSlot}` : ''
+                ].filter(Boolean).join('\n');
+                reasonBox.innerText = `识别依据：${parsed.basis || parsed.reason || '模型已根据版面结构定位空白签署格'}`;
+                checkBox.innerText = `${localCheck?.reason || '本地安全预检通过'}（可拖动半透明预览框微调位置）`;
+            };
+
+            // Mount independent translucent preview overlay on EACH located page's own .canvasbox
+            itemsState.forEach((item, idx) => {
+                const { canvas, canvasBox, pageNumber } = item.page;
+                const slotType = item.parsed.slotType || AI_VISION_SLOT_TYPES.SEAL;
+                const isSignatureSlot = slotType === AI_VISION_SLOT_TYPES.SIGNATURE;
+                const boxStyle = window.getComputedStyle(canvasBox);
+                if (boxStyle.position === 'static') {
+                    canvasBox.style.position = 'relative';
+                }
+
+                const overlay = document.createElement('div');
+                overlay.setAttribute('data-auto-sign-ai-preview-overlay', 'true');
+                overlay.setAttribute('data-auto-sign-preview-slot-type', slotType);
+                overlay.setAttribute('data-auto-sign-preview-page', String(pageNumber));
+                overlay.style.position = 'absolute';
+                overlay.style.width = isSignatureSlot ? '138px' : '112px';
+                overlay.style.height = isSignatureSlot ? '62px' : '112px';
+                overlay.style.transform = 'translate(-50%, -50%)';
+                overlay.style.borderRadius = isSignatureSlot ? '10px' : '50%';
+                overlay.style.border = isSignatureSlot ? '2.5px dashed #1677d2' : '2.5px dashed #dc2626';
+                overlay.style.backgroundColor = isSignatureSlot ? 'rgba(22, 119, 210, 0.16)' : 'rgba(220, 38, 38, 0.18)';
+                overlay.style.boxShadow = isSignatureSlot ? '0 0 0 4px rgba(22, 119, 210, 0.10)' : '0 0 0 4px rgba(220, 38, 38, 0.10)';
+                overlay.style.zIndex = '9998';
+                overlay.style.cursor = 'move';
+                overlay.style.userSelect = 'none';
+                overlay.style.display = 'flex';
+                overlay.style.flexDirection = 'column';
+                overlay.style.alignItems = 'center';
+                overlay.style.justifyContent = 'center';
+                overlay.style.pointerEvents = 'auto';
+
+                const innerRing = document.createElement('div');
+                innerRing.style.width = isSignatureSlot ? '122px' : '88px';
+                innerRing.style.height = isSignatureSlot ? '46px' : '88px';
+                innerRing.style.borderRadius = isSignatureSlot ? '6px' : '50%';
+                innerRing.style.border = isSignatureSlot ? '1.5px solid rgba(22, 119, 210, 0.6)' : '1.5px solid rgba(220, 38, 38, 0.65)';
+                innerRing.style.display = 'flex';
+                innerRing.style.flexDirection = 'column';
+                innerRing.style.alignItems = 'center';
+                innerRing.style.justifyContent = 'center';
+                innerRing.style.color = isSignatureSlot ? '#1677d2' : '#b91c1c';
+                innerRing.style.fontWeight = '700';
+                innerRing.style.fontSize = '11px';
+                innerRing.style.textAlign = 'center';
+                innerRing.innerHTML = isSignatureSlot
+                    ? `<div style="font-size:12px;">AI 预签名 (signature)</div><div style="font-size:10px;opacity:0.85;">第${pageNumber}页 · ${signingRole}</div>`
+                    : `<div style="font-size:16px;line-height:1;">★</div><div style="margin-top:2px;">AI 预落章</div><div style="font-size:10px;opacity:0.85;">第${pageNumber}页 · ${signingRole} · seal</div>`;
+                overlay.appendChild(innerRing);
+
+                const crosshair = document.createElement('div');
+                crosshair.style.position = 'absolute';
+                crosshair.style.width = '10px';
+                crosshair.style.height = '10px';
+                crosshair.style.borderRadius = '50%';
+                crosshair.style.backgroundColor = isSignatureSlot ? '#1677d2' : '#dc2626';
+                crosshair.style.opacity = '0.75';
+                overlay.appendChild(crosshair);
+
+                const positionOverlay = () => {
+                    const canvasRect = canvas.getBoundingClientRect();
+                    const boxRect = canvasBox.getBoundingClientRect();
+                    overlay.style.left = `${(canvasRect.left - boxRect.left) + item.xNorm * canvasRect.width}px`;
+                    overlay.style.top = `${(canvasRect.top - boxRect.top) + item.yNorm * canvasRect.height}px`;
+                };
+                positionOverlay();
+                canvasBox.appendChild(overlay);
+                item.overlayEl = overlay;
+                item.positionOverlay = positionOverlay;
+
+                let dragging = false;
+                const onMouseMove = event => {
+                    if (!dragging) return;
+                    const canvasRect = canvas.getBoundingClientRect();
+                    if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
+                    item.xNorm = Math.round(clampNumber((event.clientX - canvasRect.left) / canvasRect.width, 0.03, 0.97) * 10000) / 10000;
+                    item.yNorm = Math.round(clampNumber((event.clientY - canvasRect.top) / canvasRect.height, 0.03, 0.97) * 10000) / 10000;
+                    positionOverlay();
+                    if (activeItemIdx === idx) updateActiveSummary();
+                };
+                const onMouseUp = () => {
+                    dragging = false;
+                    document.removeEventListener('mousemove', onMouseMove);
+                    document.removeEventListener('mouseup', onMouseUp);
+                };
+                overlay.onmousedown = event => {
+                    event.preventDefault();
+                    activeItemIdx = idx;
+                    updateActiveSummary();
+                    dragging = true;
+                    document.addEventListener('mousemove', onMouseMove);
+                    document.addEventListener('mouseup', onMouseUp);
+                };
+                dragCleanups.push(() => {
+                    document.removeEventListener('mousemove', onMouseMove);
+                    document.removeEventListener('mouseup', onMouseUp);
+                    overlay.remove();
+                });
+            });
+
+            panel.appendChild(panelTitle);
+
+            // If multiple matched pages, add page-jump tabs
+            if (itemsState.length > 1) {
+                const chipRow = document.createElement('div');
+                chipRow.setAttribute('data-auto-sign-ai-preview-page-tabs', 'true');
+                chipRow.style.display = 'flex';
+                chipRow.style.flexWrap = 'wrap';
+                chipRow.style.gap = '6px';
+                chipRow.style.marginBottom = '8px';
+                itemsState.forEach((item, idx) => {
+                    const chip = document.createElement('button');
+                    chip.type = 'button';
+                    chip.innerText = `第${item.page.pageNumber}页 (${item.parsed.slotType} · ${Math.round(item.parsed.confidence * 100)}%)`;
+                    chip.style.padding = '3px 8px';
+                    chip.style.borderRadius = '999px';
+                    chip.style.fontSize = '11px';
+                    chip.style.fontWeight = '600';
+                    chip.style.cursor = 'pointer';
+                    chip.style.border = idx === 0 ? '1px solid #409EFF' : '1px solid #dcdfe6';
+                    chip.style.backgroundColor = idx === 0 ? '#ecf5ff' : '#fff';
+                    chip.style.color = idx === 0 ? '#1677d2' : '#606266';
+                    chip.onclick = () => {
+                        activeItemIdx = idx;
+                        Array.from(chipRow.children).forEach((btn, bIdx) => {
+                            btn.style.border = bIdx === idx ? '1px solid #409EFF' : '1px solid #dcdfe6';
+                            btn.style.backgroundColor = bIdx === idx ? '#ecf5ff' : '#fff';
+                            btn.style.color = bIdx === idx ? '#1677d2' : '#606266';
+                        });
+                        try { item.page.canvasBox.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' }); } catch (e) {}
+                        item.positionOverlay && item.positionOverlay();
+                        updateActiveSummary();
+                    };
+                    chipRow.appendChild(chip);
+                });
+                panel.appendChild(chipRow);
+            }
+
+            updateActiveSummary();
+            panel.appendChild(coordLine);
+            panel.appendChild(reasonBox);
+            panel.appendChild(checkBox);
+
+            // Timed-out or cancelled page explicit warnings (never auto-stamped)
+            if (timedOutPages.length > 0 || (partialCancelled && cancelledPages.length > 0)) {
+                const warnBox = document.createElement('div');
+                warnBox.setAttribute('data-auto-sign-ai-preview-partial-warning', 'true');
+                warnBox.style.marginTop = '8px';
+                warnBox.style.padding = '7px 9px';
+                warnBox.style.borderRadius = '6px';
+                warnBox.style.backgroundColor = '#fff7e6';
+                warnBox.style.border = '1px solid #ffd591';
+                warnBox.style.color = '#ad6800';
+                warnBox.style.lineHeight = '1.5';
+                const lines = [];
+                timedOutPages.forEach(tp => {
+                    lines.push(`⚠ 第 ${tp.pageNumber} 页超时：该页未定位，请用手动/原锚点（不影响已定位页）`);
+                });
+                if (partialCancelled && cancelledPages.length > 0) {
+                    const nums = cancelledPages.map(cp => `第${cp.pageNumber}页`).join('、');
+                    lines.push(`ℹ 已取消本次 AI 定位：已定位的 ${itemsState.length} 页保留预览；未定位页（${nums}）不落章`);
+                }
+                warnBox.innerText = lines.join('\n');
+                panel.appendChild(warnBox);
+            }
+
+            const cleanup = () => {
+                dragCleanups.forEach(fn => fn());
+                panel.remove();
+                activeSurveyModalResolver = null;
+            };
+
+            const btnRow = document.createElement('div');
+            btnRow.style.display = 'grid';
+            btnRow.style.gridTemplateColumns = '1.4fr 1fr 0.8fr';
+            btnRow.style.gap = '6px';
+            btnRow.style.marginTop = '12px';
+
+            const confirmBtn = document.createElement('button');
+            confirmBtn.setAttribute('data-auto-sign-ai-preview-confirm', 'true');
+            confirmBtn.innerText = itemsState.length > 1 ? `确认落章（${itemsState.length} 处）` : '确认落章';
+            confirmBtn.style.height = '34px';
+            confirmBtn.style.border = 'none';
+            confirmBtn.style.borderRadius = '6px';
+            confirmBtn.style.backgroundColor = '#409EFF';
+            confirmBtn.style.color = '#fff';
+            confirmBtn.style.fontWeight = '700';
+            confirmBtn.style.cursor = 'pointer';
+            confirmBtn.onclick = () => {
+                const tConfirmClickAt = nowPerfMs();
+                const confirmedItems = itemsState.map(item => ({
+                    ...item,
+                    xNorm: item.xNorm,
+                    yNorm: item.yNorm
+                }));
+                cleanup();
+                resolve({ confirmed: true, action: 'confirm', items: confirmedItems, tPreviewMountMs, tConfirmClickAt });
+            };
+
+            const manualBtn = document.createElement('button');
+            manualBtn.setAttribute('data-auto-sign-ai-preview-manual', 'true');
+            manualBtn.innerText = '改为手动';
+            manualBtn.style.height = '34px';
+            manualBtn.style.border = '1px solid #dcdfe6';
+            manualBtn.style.borderRadius = '6px';
+            manualBtn.style.backgroundColor = '#fff';
+            manualBtn.style.color = '#303133';
+            manualBtn.style.fontWeight = '600';
+            manualBtn.style.cursor = 'pointer';
+            manualBtn.onclick = () => {
+                cleanup();
+                resolve({ confirmed: false, action: 'manual', items: itemsState, tPreviewMountMs });
+            };
+
+            const cancelBtn = document.createElement('button');
+            cancelBtn.setAttribute('data-auto-sign-ai-preview-cancel', 'true');
+            cancelBtn.innerText = '取消';
+            cancelBtn.style.height = '34px';
+            cancelBtn.style.border = '1px solid #f56c6c';
+            cancelBtn.style.borderRadius = '6px';
+            cancelBtn.style.backgroundColor = '#fff';
+            cancelBtn.style.color = '#d93025';
+            cancelBtn.style.fontWeight = '600';
+            cancelBtn.style.cursor = 'pointer';
+            cancelBtn.onclick = () => {
+                cleanup();
+                resolve({ confirmed: false, action: 'cancel', items: itemsState, tPreviewMountMs });
+            };
+
+            btnRow.appendChild(confirmBtn);
+            btnRow.appendChild(manualBtn);
+            btnRow.appendChild(cancelBtn);
+            panel.appendChild(btnRow);
+            document.body.appendChild(panel);
+            const tPreviewMountMs = Math.round((nowPerfMs() - previewMountStart) * 100) / 100;
+            panel.setAttribute('data-auto-sign-preview-mount-ms', String(tPreviewMountMs));
+        });
+    }
+
     async function locateSurveySlotAcrossPages(detection, config) {
+        const locateStartPerf = nowPerfMs();
         const pages = getSurveyCandidatePages();
         if (!pages.length) {
             return { ok: false, code: 'missing_canvas', reason: '未找到可用的勘察报告签章画布区域', confidence: null, scannedPages: [] };
         }
         const visiblePage = pickSurveyTargetPageBox() || pages[0];
         const scanOrder = buildSurveyPageScanOrder(pages, visiblePage.pageNumber);
+        const cancelContext = { cancelled: false, abortFns: [] };
+        activeSurveyCancelContext = cancelContext;
+
+        const progressPanel = createSurveyProgressPanel(scanOrder, config, () => {
+            if (cancelContext.cancelled) return;
+            cancelContext.cancelled = true;
+            const aborters = cancelContext.abortFns.slice();
+            cancelContext.abortFns.length = 0;
+            aborters.forEach(fn => { try { fn(); } catch (e) {} });
+        });
+
         const scannedPages = [];
+        const matchedPages = [];
+        const timedOutPages = [];
+        const cancelledPages = [];
+        const perPageMetrics = [];
         let rejectedHazard = null;
+        let completedCount = 0;
 
-        for (const page of scanOrder) {
-            if (!isRunning || manualStopped) {
-                return { ok: false, cancelled: true, code: 'stopped', reason: '流程已停止', confidence: null, scannedPages };
-            }
-            setStatus(`正在用视觉模型（${config.model}）分析第 ${page.pageNumber}/${page.totalPages} 页（角色：${config.signingRole}）...`, 'running');
-            const capture = captureFormRegionScreenshot(page.canvas, page.canvasBox, page.pageNumber, page.totalPages);
-            if (!capture.ok) {
-                return { ok: false, code: capture.reasonCode, reason: capture.reason, confidence: null, scannedPages };
-            }
+        try {
+            // Step 1: 先并行预渲染全部 N 页截图（固定缩放基准，互不干扰坐标映射）
+            setStatus(`正在预渲染 ${scanOrder.length} 页勘察报告截图...`, 'running');
+            const { captures, totalPreRenderMs } = await preRenderSurveyPageScreenshots(scanOrder, config.captureQuality);
 
-            const textContext = collectPageTextContext(detection, page.canvasBox);
-            const messages = buildSurveyVisionLocatePrompt(
-                { ...textContext, imageDataUrl: capture.dataUrl, imageWidth: capture.imageWidth, imageHeight: capture.imageHeight },
-                page.pageNumber,
-                page.totalPages
-            );
-            const apiResp = await sendAiVisionChatCompletion(config, messages, config.timeoutMs);
-            if (!apiResp.ok) {
-                return { ok: false, code: apiResp.errorCode, reason: apiResp.reason, confidence: null, scannedPages };
-            }
-
-            const parsed = parseVisionLocateResponse(apiResp.content, capture.imageWidth, capture.imageHeight);
-            if (!parsed.ok) {
-                if (!rejectedHazard) {
-                    rejectedHazard = { code: parsed.errorCode, reason: `第 ${page.pageNumber} 页：${parsed.reason}`, confidence: null, slotType: '' };
+            for (const { page, capture } of captures) {
+                if (capture.ok) {
+                    progressPanel.update({
+                        pageNumber: page.pageNumber,
+                        pageStatus: 'ready',
+                        pageText: `截图就绪（${capture.imageWidth}×${capture.imageHeight}，${capture.tRenderMs}ms）`,
+                        completedCount
+                    });
                 }
-                scannedPages.push({ pageNumber: page.pageNumber, status: 'invalid', summary: parsed.reason });
-                continue;
             }
 
-            if (parsed.status === 'not_found') {
-                scannedPages.push({ pageNumber: page.pageNumber, status: 'not_found', summary: parsed.basis });
-                addAutoSignEvent('survey_vision_page_not_found', {
+            // Step 2: 逐页串行送入内网视觉模型，每页独立超时回退且不拖住后续页
+            for (let idx = 0; idx < captures.length; idx += 1) {
+                const { page, capture } = captures[idx];
+                if (cancelContext.cancelled || !isRunning || manualStopped) {
+                    cancelledPages.push({ pageNumber: page.pageNumber });
+                    scannedPages.push({ pageNumber: page.pageNumber, status: 'cancelled_unlocated', summary: '已取消，未定位不落章' });
+                    continue;
+                }
+                if (!capture.ok) {
+                    completedCount += 1;
+                    scannedPages.push({ pageNumber: page.pageNumber, status: capture.reasonCode, summary: capture.reason });
+                    perPageMetrics.push({ pageNumber: page.pageNumber, status: capture.reasonCode, tRenderMs: capture.tRenderMs || 0, tVisionMs: 0, tParseMs: 0, imageBytes: 0 });
+                    if (!rejectedHazard) {
+                        rejectedHazard = { code: capture.reasonCode, reason: capture.reason, confidence: null, slotType: '' };
+                    }
+                    continue;
+                }
+
+                const stepSummary = `第 ${idx + 1}/${scanOrder.length} 页处理中（第 ${page.pageNumber} 页）· 已完成 ${completedCount}/${scanOrder.length} 页 · 已命中 ${matchedPages.length} 页`;
+                setStatus(`AI 定位：第 ${idx + 1}/${scanOrder.length} 页（已完成 ${completedCount}/${scanOrder.length}）`, 'running');
+                progressPanel.update({
                     pageNumber: page.pageNumber,
-                    totalPages: page.totalPages,
-                    signingRole: config.signingRole,
-                    basis: parsed.basis
-                }, 'info');
-                continue;
+                    pageStatus: 'processing',
+                    pageText: '视觉模型分析中...',
+                    summaryText: stepSummary,
+                    completedCount
+                });
+
+                const textContext = collectPageTextContext(detection, page.canvasBox);
+                const messages = buildSurveyVisionLocatePrompt(
+                    { ...textContext, imageDataUrl: capture.dataUrl, imageWidth: capture.imageWidth, imageHeight: capture.imageHeight },
+                    page.pageNumber,
+                    page.totalPages
+                );
+                const apiResp = await sendAiVisionChatCompletion(config, messages, config.timeoutMs, cancelContext);
+                const tVisionMs = Number(apiResp.latencyMs) || 0;
+
+                if (apiResp.cancelled || cancelContext.cancelled) {
+                    cancelledPages.push({ pageNumber: page.pageNumber });
+                    scannedPages.push({ pageNumber: page.pageNumber, status: 'cancelled_unlocated', summary: '已取消，未定位不落章' });
+                    perPageMetrics.push({ pageNumber: page.pageNumber, status: 'cancelled', tRenderMs: capture.tRenderMs, tVisionMs, tParseMs: 0, imageBytes: capture.imageBytes, imageWidth: capture.imageWidth, imageHeight: capture.imageHeight });
+                    progressPanel.update({
+                        pageNumber: page.pageNumber,
+                        pageStatus: 'cancelled',
+                        pageText: '已取消（未定位不落章）',
+                        completedCount
+                    });
+                    continue;
+                }
+
+                if (!apiResp.ok) {
+                    // 单页超时立刻回退为「该页未定位，请用手动/原锚点」，绝不拖住后续页！
+                    if (apiResp.errorCode === 'timeout') {
+                        completedCount += 1;
+                        const timeoutMsg = `超时（>${Math.round(config.timeoutMs / 1000)}s）：该页未定位，请用手动/原锚点`;
+                        timedOutPages.push({ pageNumber: page.pageNumber, reason: timeoutMsg, tVisionMs });
+                        scannedPages.push({ pageNumber: page.pageNumber, status: 'timeout', summary: timeoutMsg });
+                        perPageMetrics.push({ pageNumber: page.pageNumber, status: 'timeout', tRenderMs: capture.tRenderMs, tVisionMs, tParseMs: 0, imageBytes: capture.imageBytes, imageWidth: capture.imageWidth, imageHeight: capture.imageHeight });
+                        progressPanel.update({
+                            pageNumber: page.pageNumber,
+                            pageStatus: 'timeout',
+                            pageText: timeoutMsg,
+                            summaryText: `第 ${page.pageNumber} 页超时已跳过 · 已完成 ${completedCount}/${scanOrder.length} 页`,
+                            completedCount
+                        });
+                        addAutoSignEvent('survey_vision_page_timeout', { pageNumber: page.pageNumber, timeoutMs: config.timeoutMs, tVisionMs }, 'warn');
+                        continue;
+                    }
+                    // 鉴权失败 / 断网 / 非内网地址属于全局错误，直接中止并回退
+                    progressPanel.close();
+                    activeSurveyCancelContext = null;
+                    return { ok: false, code: apiResp.errorCode, reason: apiResp.reason, confidence: null, scannedPages };
+                }
+
+                const parseStart = nowPerfMs();
+                const parsed = parseVisionLocateResponse(apiResp.content, capture.imageWidth, capture.imageHeight);
+                if (!parsed.ok) {
+                    const tParseMs = Math.round((nowPerfMs() - parseStart) * 100) / 100;
+                    completedCount += 1;
+                    if (!rejectedHazard) {
+                        rejectedHazard = { code: parsed.errorCode, reason: `第 ${page.pageNumber} 页：${parsed.reason}`, confidence: null, slotType: '' };
+                    }
+                    scannedPages.push({ pageNumber: page.pageNumber, status: 'invalid', summary: parsed.reason });
+                    perPageMetrics.push({ pageNumber: page.pageNumber, status: 'invalid', tRenderMs: capture.tRenderMs, tVisionMs, tParseMs, imageBytes: capture.imageBytes, imageWidth: capture.imageWidth, imageHeight: capture.imageHeight });
+                    progressPanel.update({ pageNumber: page.pageNumber, pageStatus: 'invalid', pageText: '返回不可解析（已回退）', completedCount });
+                    continue;
+                }
+
+                if (parsed.status === 'not_found') {
+                    const tParseMs = Math.round((nowPerfMs() - parseStart) * 100) / 100;
+                    completedCount += 1;
+                    scannedPages.push({ pageNumber: page.pageNumber, status: 'not_found', summary: parsed.basis });
+                    perPageMetrics.push({ pageNumber: page.pageNumber, status: 'not_found', tRenderMs: capture.tRenderMs, tVisionMs, tParseMs, imageBytes: capture.imageBytes, imageWidth: capture.imageWidth, imageHeight: capture.imageHeight, confidence: 0 });
+                    progressPanel.update({
+                        pageNumber: page.pageNumber,
+                        pageStatus: 'not_found',
+                        pageText: `无「${config.signingRole}」栏位 (not_found，${Math.round(tVisionMs)}ms)`,
+                        completedCount
+                    });
+                    addAutoSignEvent('survey_vision_page_not_found', { pageNumber: page.pageNumber, totalPages: page.totalPages, signingRole: config.signingRole, basis: parsed.basis }, 'info');
+                    continue;
+                }
+
+                const localCheck = inspectTargetRegionLocally(page.canvas, page.canvasBox, parsed.xNorm, parsed.yNorm, capture.existingOverlays);
+                const safety = evaluateSurveyVisionSafety(parsed, localCheck, config.minConfidence, config.signingRole);
+                const tParseMs = Math.round((nowPerfMs() - parseStart) * 100) / 100;
+                completedCount += 1;
+
+                if (safety.safe) {
+                    matchedPages.push({ page, capture, parsed, localCheck, tRenderMs: capture.tRenderMs, tVisionMs, tParseMs });
+                    scannedPages.push({ pageNumber: page.pageNumber, status: 'matched', summary: `${parsed.targetSlot} (${parsed.slotType}, ${Math.round(parsed.confidence * 100)}%)` });
+                    perPageMetrics.push({ pageNumber: page.pageNumber, status: 'matched', tRenderMs: capture.tRenderMs, tVisionMs, tParseMs, imageBytes: capture.imageBytes, imageWidth: capture.imageWidth, imageHeight: capture.imageHeight, confidence: parsed.confidence, slotType: parsed.slotType });
+                    progressPanel.update({
+                        pageNumber: page.pageNumber,
+                        pageStatus: 'matched',
+                        pageText: `已命中 ${parsed.targetSlot}（${parsed.slotType}，${Math.round(parsed.confidence * 100)}%，${Math.round(tVisionMs)}ms）`,
+                        completedCount
+                    });
+                    continue;
+                }
+
+                scannedPages.push({ pageNumber: page.pageNumber, status: safety.code, summary: safety.reason });
+                perPageMetrics.push({ pageNumber: page.pageNumber, status: safety.code, tRenderMs: capture.tRenderMs, tVisionMs, tParseMs, imageBytes: capture.imageBytes, imageWidth: capture.imageWidth, imageHeight: capture.imageHeight, confidence: parsed.confidence });
+                progressPanel.update({ pageNumber: page.pageNumber, pageStatus: safety.code, pageText: `已拦截回退（${safety.code}）`, completedCount });
+                if (!rejectedHazard) {
+                    rejectedHazard = {
+                        code: safety.code,
+                        reason: pages.length > 1 ? `第 ${page.pageNumber} 页：${safety.reason}` : safety.reason,
+                        confidence: parsed.confidence,
+                        slotType: parsed.slotType || ''
+                    };
+                }
             }
 
-            const localCheck = inspectTargetRegionLocally(
-                page.canvas,
-                page.canvasBox,
-                parsed.xNorm,
-                parsed.yNorm,
-                capture.existingOverlays
-            );
-            const safety = evaluateSurveyVisionSafety(parsed, localCheck, config.minConfidence, config.signingRole);
-            if (safety.safe) {
-                scannedPages.push({ pageNumber: page.pageNumber, status: 'matched', summary: `${parsed.targetSlot} (${parsed.slotType}, ${Math.round(parsed.confidence * 100)}%)` });
-                return { ok: true, page, capture, parsed, localCheck, scannedPages };
-            }
+            const totalLocateWallMs = Math.round((nowPerfMs() - locateStartPerf) * 100) / 100;
+            const perfMetrics = {
+                fileName: detection.fileName,
+                totalPages: pages.length,
+                signingRole: config.signingRole,
+                captureQuality: config.captureQuality,
+                maxSide: getCaptureQualityPreset(config.captureQuality).maxSide,
+                timeoutMs: config.timeoutMs,
+                strategy: 'parallel_prerender_then_serial_vision',
+                totalPreRenderMs,
+                totalRenderMs: Math.round(perPageMetrics.reduce((s, p) => s + (p.tRenderMs || 0), 0) * 100) / 100,
+                totalVisionMs: Math.round(perPageMetrics.reduce((s, p) => s + (p.tVisionMs || 0), 0) * 100) / 100,
+                totalParseMs: Math.round(perPageMetrics.reduce((s, p) => s + (p.tParseMs || 0), 0) * 100) / 100,
+                totalLocateWallMs,
+                matchedCount: matchedPages.length,
+                timedOutCount: timedOutPages.length,
+                cancelledCount: cancelledPages.length,
+                perPage: perPageMetrics
+            };
 
-            scannedPages.push({ pageNumber: page.pageNumber, status: safety.code, summary: safety.reason });
-            if (!rejectedHazard) {
-                rejectedHazard = {
-                    code: safety.code,
-                    reason: pages.length > 1 ? `第 ${page.pageNumber} 页：${safety.reason}` : safety.reason,
-                    confidence: parsed.confidence,
-                    slotType: parsed.slotType || ''
+            if (matchedPages.length > 0) {
+                return {
+                    ok: true,
+                    partialCancelled: cancelContext.cancelled,
+                    matchedPages,
+                    timedOutPages,
+                    cancelledPages,
+                    scannedPages,
+                    perfMetrics,
+                    // 兼容单页字段访问
+                    page: matchedPages[0].page,
+                    capture: matchedPages[0].capture,
+                    parsed: matchedPages[0].parsed,
+                    localCheck: matchedPages[0].localCheck
                 };
             }
-        }
 
-        if (rejectedHazard) {
+            if (cancelContext.cancelled) {
+                return {
+                    ok: false,
+                    cancelled: true,
+                    code: 'cancelled',
+                    reason: '用户已取消本次 AI 定位（当前无已定位页，未落章）',
+                    confidence: null,
+                    scannedPages,
+                    perfMetrics
+                };
+            }
+
+            if (rejectedHazard) {
+                return {
+                    ok: false,
+                    code: rejectedHazard.code,
+                    reason: rejectedHazard.reason,
+                    confidence: rejectedHazard.confidence,
+                    slotType: rejectedHazard.slotType,
+                    timedOutPages,
+                    scannedPages,
+                    perfMetrics
+                };
+            }
+
+            if (timedOutPages.length > 0) {
+                const nums = timedOutPages.map(t => `第${t.pageNumber}页`).join('、');
+                return {
+                    ok: false,
+                    code: 'timeout',
+                    reason: `${nums}视觉定位超时（>${Math.round(config.timeoutMs / 1000)}s），其余页未命中当前角色「${config.signingRole}」：请用手动/原锚点`,
+                    confidence: null,
+                    slotType: '',
+                    timedOutPages,
+                    scannedPages,
+                    perfMetrics
+                };
+            }
+
+            const pageNotes = scannedPages.map(item => `第${item.pageNumber}页(${item.status})`).join('、');
             return {
                 ok: false,
-                code: rejectedHazard.code,
-                reason: rejectedHazard.reason,
-                confidence: rejectedHazard.confidence,
-                slotType: rejectedHazard.slotType,
-                scannedPages
+                code: 'not_found',
+                reason: `已扫描全部 ${pages.length} 页，均未找到匹配当前签署角色「${config.signingRole}」的签署栏位（not_found），已中止自动落章`,
+                confidence: null,
+                slotType: '',
+                scannedSummary: pageNotes,
+                scannedPages,
+                perfMetrics
             };
+        } finally {
+            progressPanel.close();
+            if (activeSurveyCancelContext === cancelContext) {
+                activeSurveyCancelContext = null;
+            }
         }
-
-        const pageNotes = scannedPages.map(item => `第${item.pageNumber}页(${item.status})`).join('、');
-        return {
-            ok: false,
-            code: 'not_found',
-            reason: `已扫描全部 ${pages.length} 页，均未找到匹配当前签署角色「${config.signingRole}」的签署栏位（not_found），已中止自动落章`,
-            confidence: null,
-            slotType: '',
-            scannedSummary: pageNotes,
-            scannedPages
-        };
     }
 
     async function handleSurveyReportSignProcess(signatureModuleNow, detection) {
@@ -3482,7 +4252,22 @@
         }
 
         const locateResult = await locateSurveySlotAcrossPages(detection, config);
+        if (locateResult.perfMetrics) {
+            window.__AUTOSIGN_LAST_PERF_METRICS__ = locateResult.perfMetrics;
+        }
         if (locateResult.cancelled) {
+            appendSignAuditLedger({
+                fileName: detection.fileName,
+                matchedKeyword: detection.matchedKeyword,
+                signingRole: config.signingRole,
+                modelName: config.model,
+                aiStatus: 'manual',
+                confidence: null,
+                finalSource: LEDGER_FINAL_SOURCES.MANUAL,
+                fallbackReason: locateResult.reason || '用户已取消本次 AI 定位，未落章'
+            });
+            stopProcess(true);
+            setStatus(locateResult.reason || '已取消本次 AI 定位（未落章）', 'idle');
             return { handled: true, signed: false };
         }
         if (!locateResult.ok) {
@@ -3495,41 +4280,45 @@
             });
         }
 
-        const { page: targetPage, capture, parsed, localCheck } = locateResult;
+        const { matchedPages, timedOutPages = [], cancelledPages = [], partialCancelled = false, perfMetrics } = locateResult;
+        const firstEntry = matchedPages[0];
 
-        // 落章前半透明预览与人工确认
-        setStatus(`AI 已定位第 ${targetPage.pageNumber}/${targetPage.totalPages} 页（角色：${config.signingRole}，类型：${parsed.slotType}，置信度 ${Math.round(parsed.confidence * 100)}%），请确认落章`, 'waiting');
-        const previewResult = await showAiStampPreviewOverlay({
-            canvas: targetPage.canvas,
-            canvasBox: targetPage.canvasBox,
-            xNorm: parsed.xNorm,
-            yNorm: parsed.yNorm,
-            confidence: parsed.confidence,
-            basis: parsed.basis,
-            reason: parsed.reason,
-            targetSlot: parsed.targetSlot,
+        // 落章前半透明预览与人工确认（支持单页或多页独立预览，取消后已定位页仍保留预览）
+        const previewStatusText = matchedPages.length > 1
+            ? `AI 已定位 ${matchedPages.length} 页（角色：${config.signingRole}），请确认落章`
+            : `AI 已定位第 ${firstEntry.page.pageNumber}/${firstEntry.page.totalPages} 页（${firstEntry.parsed.slotType} · ${Math.round(firstEntry.parsed.confidence * 100)}%），请确认落章`;
+        setStatus(previewStatusText, 'waiting');
+
+        const previewResult = await showMultiPageAiPreviewOverlay({
+            matchedPages,
+            timedOutPages,
+            cancelledPages,
+            partialCancelled,
             signingRole: config.signingRole,
-            slotType: parsed.slotType,
-            scaleBase: parsed.scaleBase || { width: capture.imageWidth, height: capture.imageHeight },
             modelName: config.model,
-            pageNumber: targetPage.pageNumber,
-            totalPages: targetPage.totalPages,
-            localCheck
+            totalPages: firstEntry.page.totalPages
         });
+
+        if (perfMetrics) {
+            perfMetrics.tPreviewMountMs = previewResult?.tPreviewMountMs || 0;
+            perfMetrics.totalParseAndPreviewMs = Math.round((perfMetrics.totalParseMs + perfMetrics.tPreviewMountMs) * 100) / 100;
+            perfMetrics.totalLocateToPreviewMs = Math.round((perfMetrics.totalLocateWallMs + perfMetrics.tPreviewMountMs) * 100) / 100;
+            window.__AUTOSIGN_LAST_PERF_METRICS__ = perfMetrics;
+        }
 
         if (!previewResult || !previewResult.confirmed) {
             appendSignAuditLedger({
                 fileName: detection.fileName,
                 matchedKeyword: detection.matchedKeyword,
                 signingRole: config.signingRole,
-                slotType: parsed.slotType,
+                slotType: firstEntry.parsed.slotType,
                 modelName: config.model,
                 aiStatus: 'manual',
-                confidence: parsed.confidence,
+                confidence: firstEntry.parsed.confidence,
                 finalSource: LEDGER_FINAL_SOURCES.MANUAL,
-                position: { pageNumber: targetPage.pageNumber, xRatio: parsed.xNorm, yRatio: parsed.yNorm },
-                basis: parsed.basis,
-                reason: parsed.reason,
+                position: { pageNumber: firstEntry.page.pageNumber, xRatio: firstEntry.parsed.xNorm, yRatio: firstEntry.parsed.yNorm },
+                basis: firstEntry.parsed.basis,
+                reason: firstEntry.parsed.reason,
                 fallbackReason: previewResult?.action === 'manual' ? '用户在落章前预览阶段选择改为手动定位' : '用户在落章前预览阶段取消签署'
             });
             stopProcess(true);
@@ -3537,23 +4326,157 @@
             return { handled: true, signed: false };
         }
 
-        return await executeConfirmedSurveyStamp({
+        return await executeConfirmedSurveyStamps({
             signatureModuleNow,
             detection,
             config,
-            canvas: targetPage.canvas,
-            canvasBox: targetPage.canvasBox,
-            xNorm: previewResult.xNorm,
-            yNorm: previewResult.yNorm,
-            pageNumber: targetPage.pageNumber,
-            confidence: parsed.confidence,
-            slotType: parsed.slotType,
-            aiStatus: 'success',
-            finalSource: LEDGER_FINAL_SOURCES.AI,
-            basis: parsed.basis,
-            reason: parsed.reason,
-            fallbackReason: ''
+            confirmedItems: previewResult.items,
+            tConfirmClickAt: previewResult.tConfirmClickAt,
+            perfMetrics,
+            timedOutPages,
+            cancelledPages,
+            partialCancelled
         });
+    }
+
+    async function executeConfirmedSurveyStamps({
+        signatureModuleNow,
+        detection,
+        config,
+        confirmedItems,
+        tConfirmClickAt,
+        perfMetrics,
+        timedOutPages = [],
+        cancelledPages = [],
+        partialCancelled = false
+    }) {
+        const confirmStart = Number.isFinite(tConfirmClickAt) ? tConfirmClickAt : nowPerfMs();
+        const perStampMetrics = [];
+        let overallProofreadStatus = 'passed';
+
+        for (const item of confirmedItems) {
+            const { canvas, canvasBox, pageNumber } = item.page;
+            const singleStampStart = nowPerfMs();
+            try { canvasBox.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' }); } catch (e) {}
+            const initialOverlays = new Set(document.querySelectorAll(SELECTORS.signatureOverlay));
+            const liveRect = canvas.getBoundingClientRect();
+            const coords = convertNormalizedToPageCoords(item.xNorm, item.yNorm, liveRect);
+            setStatus(`正在第 ${pageNumber} 页执行落章操作...`, 'running');
+            try { signatureModuleNow.click(); } catch (e) { try { signatureModuleNow.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); } catch (e2) {} }
+            simulateClick(canvas, coords.clientX, coords.clientY);
+            const tStampPlacedMs = Math.round((nowPerfMs() - singleStampStart) * 100) / 100;
+            perStampMetrics.push({ pageNumber, tStampPlacedMs });
+
+            // 保留「落章后、确认签署前」视觉校对钩子（压字/盖偏/遮关键字段）
+            setStatus(`正在对第 ${pageNumber} 页执行落章后视觉校对...`, 'running');
+            const proofread = await runPostStampVisualProofreadHook({
+                canvas,
+                canvasBox,
+                targetXNorm: item.xNorm,
+                targetYNorm: item.yNorm,
+                initialOverlays
+            });
+
+            if (!proofread.passed) {
+                overallProofreadStatus = 'warned';
+                setStatus(`第 ${pageNumber} 页落章后视觉校对发现异常，已暂停等待人工确认`, 'waiting');
+                const warningChoice = await showPostStampProofreadWarning(proofread);
+                if (!warningChoice?.proceed) {
+                    appendSignAuditLedger({
+                        fileName: detection.fileName,
+                        matchedKeyword: detection.matchedKeyword,
+                        signingRole: config.signingRole,
+                        slotType: item.parsed.slotType || '',
+                        modelName: config.model,
+                        aiStatus: 'fallback',
+                        confidence: item.parsed.confidence,
+                        finalSource: LEDGER_FINAL_SOURCES.MANUAL,
+                        position: { pageNumber, xRatio: item.xNorm, yRatio: item.yNorm },
+                        basis: item.parsed.basis,
+                        reason: item.parsed.reason,
+                        fallbackReason: `第 ${pageNumber} 页落章后视觉校对拦截：${proofread.issues.join('；')}`,
+                        proofreadStatus: 'warned'
+                    });
+                    stopProcess(true);
+                    setStatus('已按视觉校对结果暂停签署，请人工调整落章位置', 'waiting');
+                    return { handled: true, signed: false };
+                }
+            }
+        }
+
+        const totalConfirmToStampMs = Math.round((nowPerfMs() - confirmStart) * 100) / 100;
+
+        setStatus('正在查找确认签署按钮...', 'running');
+        const confirmButton = await waitForClickableElementByText(SELECTORS.primaryButton, '确认签署', 10000);
+        if (!confirmButton) {
+            setStatus('未找到确认签署按钮，请刷新页面后重试', 'error');
+            return { handled: true, signed: false };
+        }
+        setStatus('正在提交当前文件签名...', 'running');
+        confirmButton.click();
+
+        setStatus('正在等待签名确认弹窗...', 'running');
+        const confirmDialog = await waitForMessageBoxButtonByText(['确定', '确认'], 10000);
+        if (!confirmDialog) {
+            setStatus('未找到确认弹窗按钮，请检查浏览器是否拦截弹窗', 'error');
+            return { handled: true, signed: false };
+        }
+        setStatus('正在确认当前文件签名...', 'running');
+        confirmDialog.click();
+
+        const totalConfirmToSignedMs = Math.round((nowPerfMs() - confirmStart) * 100) / 100;
+        if (perfMetrics) {
+            perfMetrics.perStampMetrics = perStampMetrics;
+            perfMetrics.totalConfirmToStampMs = totalConfirmToStampMs;
+            perfMetrics.totalConfirmToSignedMs = totalConfirmToSignedMs;
+            perfMetrics.totalEndToEndMs = Math.round(((perfMetrics.totalLocateToPreviewMs || 0) + totalConfirmToSignedMs) * 100) / 100;
+            window.__AUTOSIGN_LAST_PERF_METRICS__ = perfMetrics;
+            addAutoSignEvent('survey_vision_perf_metrics', {
+                totalPages: perfMetrics.totalPages,
+                captureQuality: perfMetrics.captureQuality,
+                totalRenderMs: perfMetrics.totalRenderMs,
+                totalVisionMs: perfMetrics.totalVisionMs,
+                totalParseAndPreviewMs: perfMetrics.totalParseAndPreviewMs,
+                totalConfirmToStampMs: perfMetrics.totalConfirmToStampMs,
+                totalEndToEndMs: perfMetrics.totalEndToEndMs
+            }, 'info');
+        }
+
+        confirmedItems.forEach(item => {
+            appendSignAuditLedger({
+                fileName: detection.fileName,
+                matchedKeyword: detection.matchedKeyword,
+                signingRole: config.signingRole,
+                slotType: item.parsed.slotType || '',
+                modelName: config.model,
+                aiStatus: 'success',
+                confidence: item.parsed.confidence,
+                finalSource: LEDGER_FINAL_SOURCES.AI,
+                position: { pageNumber: item.page.pageNumber, xRatio: item.xNorm, yRatio: item.yNorm },
+                basis: item.parsed.basis,
+                reason: item.parsed.reason,
+                fallbackReason: partialCancelled ? '其余未定位页已按用户取消跳过' : '',
+                proofreadStatus: overallProofreadStatus
+            });
+        });
+
+        timedOutPages.forEach(tp => {
+            appendSignAuditLedger({
+                fileName: detection.fileName,
+                matchedKeyword: detection.matchedKeyword,
+                signingRole: config.signingRole,
+                modelName: config.model,
+                aiStatus: 'fallback',
+                confidence: null,
+                finalSource: LEDGER_FINAL_SOURCES.MANUAL,
+                position: { pageNumber: tp.pageNumber, xRatio: null, yRatio: null },
+                fallbackReason: `第 ${tp.pageNumber} 页${tp.reason}`
+            });
+        });
+
+        setStatus('当前文件签名成功', 'success');
+        markSelectedFileSignedLocally();
+        return { handled: true, signed: true };
     }
 
     async function executeConfirmedSurveyStamp({
@@ -4561,6 +5484,44 @@
         stampHintInput.placeholder = '可选补充说明（留空则完全按当前签署角色语义自动判定）';
         stampHintInput.value = aiConfig.stampHint;
 
+        const captureQualitySelect = document.createElement('select');
+        captureQualitySelect.setAttribute('data-auto-sign-ai-control', 'true');
+        captureQualitySelect.setAttribute('data-auto-sign-ai-capture-quality', 'true');
+        captureQualitySelect.style.width = '100%';
+        captureQualitySelect.style.height = '30px';
+        captureQualitySelect.style.border = '1px solid #dcdfe6';
+        captureQualitySelect.style.borderRadius = '6px';
+        captureQualitySelect.style.backgroundColor = '#fff';
+        captureQualitySelect.style.padding = '0 8px';
+        captureQualitySelect.style.fontSize = '12px';
+        Object.values(AI_VISION_CAPTURE_QUALITIES).forEach(opt => {
+            const option = document.createElement('option');
+            option.value = opt.value;
+            option.innerText = opt.label;
+            option.selected = opt.value === aiConfig.captureQuality;
+            captureQualitySelect.appendChild(option);
+        });
+
+        const perPageTimeoutRow = document.createElement('div');
+        perPageTimeoutRow.style.display = 'flex';
+        perPageTimeoutRow.style.alignItems = 'center';
+        perPageTimeoutRow.style.gap = '8px';
+        const perPageTimeoutInput = styleInput(document.createElement('input'));
+        perPageTimeoutInput.type = 'number';
+        perPageTimeoutInput.min = '3';
+        perPageTimeoutInput.max = '30';
+        perPageTimeoutInput.step = '1';
+        perPageTimeoutInput.setAttribute('data-auto-sign-ai-control', 'true');
+        perPageTimeoutInput.setAttribute('data-auto-sign-ai-timeout-seconds', 'true');
+        perPageTimeoutInput.value = String(Math.round(aiConfig.timeoutMs / 1000));
+        perPageTimeoutInput.style.width = '86px';
+        const perPageTimeoutHint = document.createElement('span');
+        perPageTimeoutHint.style.fontSize = '11px';
+        perPageTimeoutHint.style.color = '#606266';
+        perPageTimeoutHint.innerText = '秒/页（超时该页回退，不拖住后续页）';
+        perPageTimeoutRow.appendChild(perPageTimeoutInput);
+        perPageTimeoutRow.appendChild(perPageTimeoutHint);
+
         const minConfRow = document.createElement('div');
         minConfRow.style.display = 'flex';
         minConfRow.style.alignItems = 'center';
@@ -4666,20 +5627,24 @@
         };
 
         const persistAiInputs = () => {
+            const timeoutSec = Math.round(clampNumber(Number(perPageTimeoutInput.value) || Math.round(DEFAULT_AI_VISION_TIMEOUT_MS / 1000), 3, 30));
+            perPageTimeoutInput.value = String(timeoutSec);
             setAiVisionConfig({
                 baseUrl: baseUrlInput.value,
                 model: modelInput.value,
                 apiKey: apiKeyInput.value,
                 signingRole: signingRoleSelect.value,
                 slotTypePref: slotTypePrefSelect.value,
+                captureQuality: captureQualitySelect.value,
                 stampHint: stampHintInput.value,
-                minConfidence: Number(minConfInput.value)
+                minConfidence: Number(minConfInput.value),
+                timeoutMs: timeoutSec * 1000
             });
             setSurveyReportKeywords(keywordsInput.value);
             renderCapabilityStatus();
         };
 
-        [baseUrlInput, modelInput, apiKeyInput, signingRoleSelect, slotTypePrefSelect, stampHintInput, minConfInput, keywordsInput].forEach(input => {
+        [baseUrlInput, modelInput, apiKeyInput, signingRoleSelect, slotTypePrefSelect, captureQualitySelect, stampHintInput, minConfInput, perPageTimeoutInput, keywordsInput].forEach(input => {
             input.onchange = persistAiInputs;
             input.onblur = persistAiInputs;
         });
@@ -4767,6 +5732,10 @@
         aiVisionSection.appendChild(keywordsInput);
         aiVisionSection.appendChild(makeFieldLabel('补充栏位说明（可选）'));
         aiVisionSection.appendChild(stampHintInput);
+        aiVisionSection.appendChild(makeFieldLabel('截图分辨率档位（耗时 vs 清晰度）'));
+        aiVisionSection.appendChild(captureQualitySelect);
+        aiVisionSection.appendChild(makeFieldLabel('单页视觉请求超时（默认 9 秒）'));
+        aiVisionSection.appendChild(perPageTimeoutRow);
         aiVisionSection.appendChild(makeFieldLabel('最低置信度阈值'));
         aiVisionSection.appendChild(minConfRow);
         aiVisionSection.appendChild(makeFieldLabel('命中勘察报告默认行为'));
@@ -4959,7 +5928,7 @@
                 `查询间隔：${getQueryIntervalSeconds()} 秒`,
                 `文件加载超时：${getNextFileTimeoutMinutes()} 分钟`,
                 `批次已提交标记：${hasSubmittedBatchOnce() ? '是' : '否'}`,
-                `勘察AI视觉模型：${aiCfg.model}（角色：${aiCfg.signingRole}，状态：${getCapabilityStatusDisplay(aiCap).label}，地址已配置：${aiCfg.baseUrl ? '是' : '否'}，Key已配置：${aiCfg.apiKey ? '是' : '否'}）`,
+                `勘察AI视觉模型：${aiCfg.model}（角色：${aiCfg.signingRole}，档位：${aiCfg.captureQuality}，超时：${Math.round(aiCfg.timeoutMs / 1000)}s，状态：${getCapabilityStatusDisplay(aiCap).label}，地址已配置：${aiCfg.baseUrl ? '是' : '否'}，Key已配置：${aiCfg.apiKey ? '是' : '否'}）`,
                 `本地签章台账：累计 ${ledgerStats.total} 条（AI成功 ${ledgerStats.aiSuccess} / 锚点 ${ledgerStats.anchorFallback} / 手动 ${ledgerStats.manualCount}）`,
                 '',
                 '最近日志：',

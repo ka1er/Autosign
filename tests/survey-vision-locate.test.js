@@ -13,6 +13,16 @@ assert(source.includes('formMainTitle:'), 'form main title selector should be ce
 // 2. Key configuration defaults, role options & UI copy checks
 assert(source.includes("const DEFAULT_AI_VISION_MODEL = 'deepseek-v4.1-flash';"), 'default model should be deepseek-v4.1-flash');
 assert(source.includes("const DEFAULT_AI_VISION_SIGNING_ROLE = '设计';"), 'default signing role should be 设计');
+assert(source.includes('const DEFAULT_AI_VISION_TIMEOUT_MS = 9000;'), 'default per-page vision timeout should be 9 seconds (within 8-10s target)');
+assert(source.includes("const DEFAULT_AI_VISION_CAPTURE_QUALITY = 'light';"), 'default capture quality should be explicit');
+assert(source.includes('maxSide: 1024') && source.includes('maxSide: 1600'), 'light (<=1024px) and high (>=1600px) capture quality presets should both exist');
+assert(source.includes('data-auto-sign-ai-capture-quality'), 'settings UI should expose capture quality selector');
+assert(source.includes('data-auto-sign-ai-timeout-seconds'), 'settings UI should expose per-page timeout setting');
+assert(source.includes('data-auto-sign-ai-progress-panel'), 'live multi-page progress panel should exist');
+assert(source.includes('取消本次 AI 定位'), 'progress panel should expose cancel button');
+assert(source.includes('该页未定位，请用手动/原锚点'), 'per-page timeout should explicitly guide fallback without blocking remaining pages');
+assert(source.includes('window.__AUTOSIGN_LAST_PERF_METRICS__'), 'real performance timing metrics should be recorded');
+assert(source.includes('async function preRenderSurveyPageScreenshots('), 'parallel pre-render helper should exist');
 assert(source.includes("value: '甲方'"), 'signing role options should include 甲方');
 assert(source.includes("value: '设计'"), 'signing role options should include 设计');
 assert(source.includes("value: '勘察'"), 'signing role options should include 勘察');
@@ -31,7 +41,7 @@ assert(source.includes('async function locateSurveySlotAcrossPages('), 'multi-pa
 assert(source.includes("const SIGN_AUDIT_LEDGER_KEY = 'autoSignAuditLedger';"), 'local audit ledger storage key should exist');
 
 // Extract pure helper functions from autoSign.js for executable unit tests
-const constStart = source.indexOf('const AI_VISION_SLOT_TYPES = Object.freeze(');
+const constStart = source.indexOf('const AI_VISION_CAPTURE_QUALITIES = Object.freeze(');
 const constEnd = source.indexOf('const AI_VISION_CAPABILITY_STATUS = Object.freeze(', constStart);
 const helperBlockStart = source.indexOf('function clampNumber(');
 const helperBlockEnd = source.indexOf('function normalizeVisualAnchor(', helperBlockStart);
@@ -79,6 +89,7 @@ const helpers = new Function(
   'DEFAULT_AI_VISION_SLOT_TYPE_PREF',
   'DEFAULT_AI_VISION_MIN_CONFIDENCE',
   'DEFAULT_AI_VISION_TIMEOUT_MS',
+  'DEFAULT_AI_VISION_CAPTURE_QUALITY',
   'DEFAULT_AI_VISION_STAMP_HINT',
   'AI_VISION_PROBE_CODE',
   'AI_VISION_CAPABILITY_STATUS',
@@ -93,6 +104,7 @@ const helpers = new Function(
   'AI_VISION_API_KEY_KEY',
   'AI_VISION_SIGNING_ROLE_KEY',
   'AI_VISION_SLOT_TYPE_PREF_KEY',
+  'AI_VISION_CAPTURE_QUALITY_KEY',
   'AI_VISION_STAMP_HINT_KEY',
   'AI_VISION_MIN_CONFIDENCE_KEY',
   'AI_VISION_TIMEOUT_MS_KEY',
@@ -135,7 +147,8 @@ const helpers = new Function(
   '设计',
   'auto',
   0.75,
-  20000,
+  9000,
+  'light',
   '',
   'SIGN-OK-41',
   { AVAILABLE: 'available', UNAVAILABLE: 'unavailable', UNCONFIGURED: 'unconfigured' },
@@ -150,6 +163,7 @@ const helpers = new Function(
   'autoSignAiVisionApiKey',
   'autoSignAiVisionSigningRole',
   'autoSignAiVisionSlotTypePref',
+  'autoSignAiVisionCaptureQuality',
   'autoSignAiVisionStampHint',
   'autoSignAiVisionMinConfidence',
   'autoSignAiVisionTimeoutMs',
