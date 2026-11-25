@@ -38,6 +38,8 @@
     const AI_VISION_BASE_URL_KEY = 'autoSignAiVisionBaseUrl';
     const AI_VISION_MODEL_KEY = 'autoSignAiVisionModel';
     const AI_VISION_API_KEY_KEY = 'autoSignAiVisionApiKey';
+    const AI_VISION_SIGNING_ROLE_KEY = 'autoSignAiVisionSigningRole';
+    const AI_VISION_SLOT_TYPE_PREF_KEY = 'autoSignAiVisionSlotTypePref';
     const AI_VISION_STAMP_HINT_KEY = 'autoSignAiVisionStampHint';
     const AI_VISION_MIN_CONFIDENCE_KEY = 'autoSignAiVisionMinConfidence';
     const AI_VISION_TIMEOUT_MS_KEY = 'autoSignAiVisionTimeoutMs';
@@ -47,10 +49,52 @@
     const ENTRY_FLOW_READY_TIMEOUT = 120000;
     const DEFAULT_SURVEY_KEYWORDS = Object.freeze(['勘察报告', '岩土工程勘察', '工程勘察', '勘察']);
     const DEFAULT_AI_VISION_MODEL = 'deepseek-v4.1-flash';
+    const DEFAULT_AI_VISION_SIGNING_ROLE = '设计';
+    const DEFAULT_AI_VISION_SLOT_TYPE_PREF = 'auto';
     const DEFAULT_AI_VISION_MIN_CONFIDENCE = 0.75;
     const DEFAULT_AI_VISION_TIMEOUT_MS = 20000;
-    const DEFAULT_AI_VISION_STAMP_HINT = '勘察项目负责人签字/盖章栏（空白签章格中心）';
+    const DEFAULT_AI_VISION_STAMP_HINT = '';
     const AI_VISION_PROBE_CODE = 'SIGN-OK-41';
+    const AI_VISION_SLOT_TYPES = Object.freeze({
+        SIGNATURE: 'signature',
+        SEAL: 'seal'
+    });
+    const SIGNING_ROLE_OPTIONS = Object.freeze([
+        { value: '设计', label: '设计（默认）' },
+        { value: '甲方', label: '甲方 / 建设单位' },
+        { value: '勘察', label: '勘察' },
+        { value: '监理', label: '监理' }
+    ]);
+    const SIGNING_ROLE_PROFILES = Object.freeze({
+        '设计': Object.freeze({
+            role: '设计',
+            positiveExamples: ['勘察设计人员', '勘察设计', '设计单位', '设计单位（盖章）', '设计单位章', '设计人', '设计人签字', '设计负责人', '设计单位负责人', '项目设计负责人'],
+            selfKeywords: ['设计'],
+            forbiddenKeywords: ['建设单位', '甲方', '委托单位', '业主单位', '业主代表', '监理单位', '总监理工程师', '施工单位'],
+            guidance: '仅匹配属于设计方的签署/盖章空位（含「勘察设计人员」「勘察设计」「设计单位」「设计人签字」「设计负责人」「设计单位负责人」「设计单位（盖章）」「设计单位章」等语义变体）；严禁签在「建设单位」「甲方/甲方公司」「委托单位」「业主单位」「监理单位」的落款或盖章位。'
+        }),
+        '甲方': Object.freeze({
+            role: '甲方',
+            positiveExamples: ['建设单位', '建设单位（盖章）', '甲方', '甲方公司', '委托单位', '业主单位', '甲方代表', '建设单位负责人'],
+            selfKeywords: ['甲方', '建设单位', '委托单位', '业主'],
+            forbiddenKeywords: ['设计单位', '设计人', '设计负责人', '勘察单位', '勘察人', '监理单位', '总监理工程师', '施工单位'],
+            guidance: '仅匹配属于甲方/建设方的签署/盖章空位（含「建设单位」「甲方」「甲方公司」「委托单位」「业主单位」「甲方代表」等）；严禁签在「设计单位」「勘察单位」「监理单位」「施工单位」的签章位。'
+        }),
+        '勘察': Object.freeze({
+            role: '勘察',
+            positiveExamples: ['勘察单位', '勘察单位（盖章）', '勘察项目负责人', '勘察负责人', '勘察人', '勘察编制人', '勘察设计人员', '岩土工程勘察负责人'],
+            selfKeywords: ['勘察'],
+            forbiddenKeywords: ['建设单位', '甲方', '委托单位', '业主单位', '监理单位', '总监理工程师', '施工单位'],
+            guidance: '仅匹配属于勘察方的签署/盖章空位（含「勘察单位」「勘察项目负责人」「勘察人」「勘察编制人」「勘察设计人员」「勘察单位（盖章）」等）；严禁签在「建设单位」「甲方」「委托单位」「监理单位」的签章位。'
+        }),
+        '监理': Object.freeze({
+            role: '监理',
+            positiveExamples: ['监理单位', '监理单位（盖章）', '总监理工程师', '专业监理工程师', '监理工程师', '监理人'],
+            selfKeywords: ['监理'],
+            forbiddenKeywords: ['建设单位', '甲方', '委托单位', '设计单位', '设计人', '勘察单位', '施工单位'],
+            guidance: '仅匹配属于监理方的签署/盖章空位（含「监理单位」「总监理工程师」「监理工程师」「监理单位（盖章）」等）；严禁签在「建设单位/甲方」「设计单位」「勘察单位」的签章位。'
+        })
+    });
     const AI_VISION_CAPABILITY_STATUS = Object.freeze({
         AVAILABLE: 'available',
         UNAVAILABLE: 'unavailable',
@@ -943,11 +987,37 @@
         localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
     }
 
+    function normalizeSigningRole(role) {
+        const candidate = String(role || '').trim();
+        return Object.prototype.hasOwnProperty.call(SIGNING_ROLE_PROFILES, candidate)
+            ? candidate
+            : DEFAULT_AI_VISION_SIGNING_ROLE;
+    }
+
+    function getSigningRoleProfile(role) {
+        return SIGNING_ROLE_PROFILES[normalizeSigningRole(role)] || SIGNING_ROLE_PROFILES[DEFAULT_AI_VISION_SIGNING_ROLE];
+    }
+
+    function normalizeSlotTypePref(pref) {
+        const candidate = String(pref || '').trim().toLowerCase();
+        return ['auto', AI_VISION_SLOT_TYPES.SIGNATURE, AI_VISION_SLOT_TYPES.SEAL].includes(candidate)
+            ? candidate
+            : DEFAULT_AI_VISION_SLOT_TYPE_PREF;
+    }
+
+    function getSlotTypeLabel(slotType) {
+        if (slotType === AI_VISION_SLOT_TYPES.SEAL) return '单位公章位 (seal)';
+        if (slotType === AI_VISION_SLOT_TYPES.SIGNATURE) return '手写签名位 (signature)';
+        return '未标明';
+    }
+
     function getAiVisionConfig() {
         const baseUrl = normalizeAiBaseUrl(readDualStorageString(AI_VISION_BASE_URL_KEY, ''));
         const model = readDualStorageString(AI_VISION_MODEL_KEY, DEFAULT_AI_VISION_MODEL).trim() || DEFAULT_AI_VISION_MODEL;
         const apiKey = readDualStorageString(AI_VISION_API_KEY_KEY, '').trim();
-        const stampHint = readDualStorageString(AI_VISION_STAMP_HINT_KEY, DEFAULT_AI_VISION_STAMP_HINT).trim() || DEFAULT_AI_VISION_STAMP_HINT;
+        const signingRole = normalizeSigningRole(readDualStorageString(AI_VISION_SIGNING_ROLE_KEY, DEFAULT_AI_VISION_SIGNING_ROLE));
+        const slotTypePref = normalizeSlotTypePref(readDualStorageString(AI_VISION_SLOT_TYPE_PREF_KEY, DEFAULT_AI_VISION_SLOT_TYPE_PREF));
+        const stampHint = readDualStorageString(AI_VISION_STAMP_HINT_KEY, DEFAULT_AI_VISION_STAMP_HINT).trim();
         const rawMinConfidence = Number(readDualStorageString(AI_VISION_MIN_CONFIDENCE_KEY, String(DEFAULT_AI_VISION_MIN_CONFIDENCE)));
         const minConfidence = Number.isFinite(rawMinConfidence)
             ? Math.round(clampNumber(rawMinConfidence, 0.5, 0.98) * 100) / 100
@@ -956,7 +1026,7 @@
         const timeoutMs = Number.isFinite(rawTimeoutMs)
             ? Math.round(clampNumber(rawTimeoutMs, 3000, 60000))
             : DEFAULT_AI_VISION_TIMEOUT_MS;
-        return { baseUrl, model, apiKey, stampHint, minConfidence, timeoutMs };
+        return { baseUrl, model, apiKey, signingRole, slotTypePref, stampHint, minConfidence, timeoutMs };
     }
 
     function setAiVisionConfig(partial = {}) {
@@ -965,7 +1035,9 @@
             baseUrl: partial.baseUrl !== undefined ? normalizeAiBaseUrl(partial.baseUrl) : current.baseUrl,
             model: partial.model !== undefined ? (String(partial.model || '').trim() || DEFAULT_AI_VISION_MODEL) : current.model,
             apiKey: partial.apiKey !== undefined ? String(partial.apiKey || '').trim() : current.apiKey,
-            stampHint: partial.stampHint !== undefined ? (String(partial.stampHint || '').trim() || DEFAULT_AI_VISION_STAMP_HINT) : current.stampHint,
+            signingRole: partial.signingRole !== undefined ? normalizeSigningRole(partial.signingRole) : current.signingRole,
+            slotTypePref: partial.slotTypePref !== undefined ? normalizeSlotTypePref(partial.slotTypePref) : current.slotTypePref,
+            stampHint: partial.stampHint !== undefined ? String(partial.stampHint || '').trim() : current.stampHint,
             minConfidence: partial.minConfidence !== undefined
                 ? Math.round(clampNumber(Number(partial.minConfidence) || DEFAULT_AI_VISION_MIN_CONFIDENCE, 0.5, 0.98) * 100) / 100
                 : current.minConfidence,
@@ -976,6 +1048,8 @@
         writeDualStorageValue(AI_VISION_BASE_URL_KEY, next.baseUrl);
         writeDualStorageValue(AI_VISION_MODEL_KEY, next.model);
         writeDualStorageValue(AI_VISION_API_KEY_KEY, next.apiKey);
+        writeDualStorageValue(AI_VISION_SIGNING_ROLE_KEY, next.signingRole);
+        writeDualStorageValue(AI_VISION_SLOT_TYPE_PREF_KEY, next.slotTypePref);
         writeDualStorageValue(AI_VISION_STAMP_HINT_KEY, next.stampHint);
         writeDualStorageValue(AI_VISION_MIN_CONFIDENCE_KEY, String(next.minConfidence));
         writeDualStorageValue(AI_VISION_TIMEOUT_MS_KEY, String(next.timeoutMs));
@@ -1627,32 +1701,61 @@
         return { allowed: true, reasonCode: 'allowed', reason: '满足勘察报告 AI 视觉定位三项前置条件' };
     }
 
-    function pickSurveyTargetPageBox() {
+    function getSurveyCandidatePages() {
         const boxes = getSignaturePageBoxes();
         if (!boxes.length) {
             const fallbackCanvas = document.querySelector(SELECTORS.signatureCanvas);
-            if (!fallbackCanvas) return null;
+            if (!fallbackCanvas) return [];
             const fallbackBox = fallbackCanvas.closest(SELECTORS.signatureCanvasBox) || fallbackCanvas.parentElement || document.body;
-            return { canvasBox: fallbackBox, canvas: fallbackCanvas, pageNumber: 1, totalPages: 1 };
+            return [{ canvasBox: fallbackBox, canvas: fallbackCanvas, pageNumber: 1, totalPages: 1 }];
         }
-        let bestIndex = 0;
+        return boxes
+            .map((canvasBox, index) => ({
+                canvasBox,
+                canvas: canvasBox.querySelector(SELECTORS.signatureCanvas),
+                pageNumber: index + 1,
+                totalPages: boxes.length
+            }))
+            .filter(item => !!item.canvas);
+    }
+
+    function buildSurveyPageScanOrder(pages, visiblePageNumber = 1) {
+        if (!Array.isArray(pages) || !pages.length) return [];
+        const total = pages.length;
+        const order = [];
+        const seen = new Set();
+        const pushPage = pageNum => {
+            if (pageNum < 1 || pageNum > total || seen.has(pageNum)) return;
+            const found = pages.find(item => item.pageNumber === pageNum);
+            if (found) {
+                seen.add(pageNum);
+                order.push(found);
+            }
+        };
+        // 按自然阅读顺序优先从当前页往后扫描（适配跨页签署表延续到下一页），再补扫前置页与末页
+        for (let p = visiblePageNumber; p <= total; p += 1) pushPage(p);
+        for (let p = 1; p < visiblePageNumber; p += 1) pushPage(p);
+        return order;
+    }
+
+    function pickSurveyTargetPageBox() {
+        const pages = getSurveyCandidatePages();
+        if (!pages.length) return null;
+        let bestPage = pages[0];
         let bestVisibleArea = -1;
         const viewportHeight = window.innerHeight || 900;
-        boxes.forEach((box, index) => {
-            const rect = box.getBoundingClientRect();
+        pages.forEach(page => {
+            const rect = page.canvasBox.getBoundingClientRect();
             const visibleTop = Math.max(0, rect.top);
             const visibleBottom = Math.min(viewportHeight, rect.bottom);
             const visibleHeight = Math.max(0, visibleBottom - visibleTop);
             const visibleArea = visibleHeight * Math.max(0, rect.width);
             if (visibleArea > bestVisibleArea) {
                 bestVisibleArea = visibleArea;
-                bestIndex = index;
+                bestPage = page;
             }
         });
-        const canvasBox = boxes[bestIndex];
-        const canvas = canvasBox.querySelector(SELECTORS.signatureCanvas);
-        if (!canvas) return null;
-        return { canvasBox, canvas, pageNumber: bestIndex + 1, totalPages: boxes.length };
+        return bestPage;
     }
 
     function captureFormRegionScreenshot(targetCanvas, targetCanvasBox, pageNumber = 1, totalPages = 1) {
@@ -1798,18 +1901,39 @@
         return {
             fileName: detection?.fileName || '勘察报告',
             matchedKeyword: detection?.matchedKeyword || '',
+            signingRole: config.signingRole || DEFAULT_AI_VISION_SIGNING_ROLE,
+            slotTypePref: config.slotTypePref || DEFAULT_AI_VISION_SLOT_TYPE_PREF,
             stampName: moduleText || '当前电子签章/执业印章',
-            stampSlotHint: config.stampHint || DEFAULT_AI_VISION_STAMP_HINT,
+            stampSlotHint: config.stampHint || '',
             headings: headingTexts,
             pageSnippet: nearbyTexts.join(' | ').slice(0, 400)
         };
     }
 
     function buildSurveyVisionLocatePrompt(context, pageNumber = 1, totalPages = 1) {
+        const roleProfile = getSigningRoleProfile(context.signingRole);
+        const slotPrefDesc = context.slotTypePref === AI_VISION_SLOT_TYPES.SEAL
+            ? '优先定位单位公章/执业印章位（type="seal"）'
+            : context.slotTypePref === AI_VISION_SLOT_TYPES.SIGNATURE
+                ? '优先定位个人手写签名位（type="signature"）'
+                : '根据当前印章形态与表格栏位语义自动区分：个人签字栏输出 type="signature"，单位盖章/公章栏输出 type="seal"';
+        const scaleNote = context.imageWidth && context.imageHeight
+            ? `输入图像实际渲染分辨率（缩放基准）：${context.imageWidth} × ${context.imageHeight} 像素`
+            : '输入图像已按原始纵横比高清晰度渲染';
+
         return [
             {
                 role: 'system',
-                content: '你是工程电子签章视觉定位助手。请根据给定的勘察报告表单截图与签署要求，精准判断应落章的空白栏位中心点归一化坐标，并严格检查目标位置是否已有印章/签名或是否会遮挡关键文字字段。只输出严格 JSON，不要输出多余说明。'
+                content: [
+                    '你是工程文档纯视觉版面定位专家。请直接观察渲染后的表单图像，理解表格框线、单元格边界、行列标签与对应空白区的视觉归属关系，绝不使用机械文字坐标偏移猜点。',
+                    '核心判定标准是「当前签署角色的语义匹配 + 版面归属」，而非简单字符串命中：',
+                    '1) 必须以传入的「当前签署角色」为前提，仅返回属于该角色的空白签署/盖章格中心坐标；若同一页同时存在甲方（建设单位/委托单位）与设计方/勘察方/监理方的签署栏，必须严格区分并只返回当前角色的那一处，绝不能误签在对方栏位。',
+                    '2) 必须区分手写签名位（type="signature"，如「勘察设计人员」「设计人签字」「设计单位负责人」）与单位公章/盖章位（type="seal"，如「设计单位（盖章）」「设计单位章」）。',
+                    '3) 需兼容多页勘察报告、跨页表格（本页可能只有封面或他方栏位，目标签字栏在下一页）、扫描件轻微倾斜或模糊、以及各类字段名变体。',
+                    '4) 若当前页找不到与当前签署角色匹配的签署区，必须明确返回 status="not_found"，严禁退而求其次返回任意其他角色位置。',
+                    '5) 若坐标无法落在表格有效空白单元格内、会压盖文字/关键字段、或目标格内已有印章/手写签字，必须如实标注（in_table_cell=false / occludes_key_field=true / existing_stamp_detected=true）并给出低置信度。',
+                    '只输出严格 JSON，不要输出多余解释文本。'
+                ].join('\n')
             },
             {
                 role: 'user',
@@ -1817,15 +1941,22 @@
                     {
                         type: 'text',
                         text: [
-                            `文件名称：${context.fileName}`,
-                            `当前页码：第 ${pageNumber} / ${totalPages} 页`,
-                            `需要盖的章：${context.stampName}`,
-                            `目标签署栏位要求：${context.stampSlotHint}`,
-                            context.headings?.length ? `表单标题来源：${context.headings.join('；')}` : '',
-                            context.pageSnippet ? `页面文字上下文：${context.pageSnippet}` : '',
-                            '请返回严格 JSON 格式（坐标系以整张截图左上角为 (0,0)、右下角为 (1,1) 的归一化坐标）：',
-                            '{"x": 0.72, "y": 0.65, "coord_space": "normalized_0_1", "confidence": 0.92, "target_slot": "命中的签字/盖章栏名称", "reason": "简明定位理由", "occludes_key_field": false, "existing_stamp_detected": false}',
-                            '安全规则：如果目标栏位已有印章/签名，请将 existing_stamp_detected 设为 true；如果该位置会压盖正文、数字、日期或关键字段，请将 occludes_key_field 设为 true；如果无法确定准确栏位，请给出低置信度（<0.5）。'
+                            `【当前签署角色】：${roleProfile.role}`,
+                            `【角色归属语义规则】：${roleProfile.guidance}`,
+                            `【本角色常见语义变体参考】：${roleProfile.positiveExamples.join(' / ')}`,
+                            `【严格排除的非本角色栏位】：${roleProfile.forbiddenKeywords.join(' / ')}`,
+                            `【落章类型指引】：${slotPrefDesc}`,
+                            `【文件名称】：${context.fileName}`,
+                            `【当前页码】：第 ${pageNumber} / ${totalPages} 页${totalPages > 1 ? '（多页文档，表格可能跨页，本页若无当前角色签署区请直接返回 not_found）' : ''}`,
+                            `【待盖章控件信息】：${context.stampName}`,
+                            context.stampSlotHint ? `【用户补充栏位说明】：${context.stampSlotHint}` : '',
+                            `【图像尺寸与坐标基准】：${scaleNote}`,
+                            context.headings?.length ? `【表单标题参考】：${context.headings.join('；')}` : '',
+                            context.pageSnippet ? `【页面上下文参考】：${context.pageSnippet}` : '',
+                            '请直接基于图像版面结构返回严格 JSON：',
+                            `找到匹配栏位时输出：{"status": "found", "role": "${roleProfile.role}", "type": "seal", "x": 0.72, "y": 0.64, "coord_space": "normalized_0_1", "scale_base": {"width": ${context.imageWidth || 1280}, "height": ${context.imageHeight || 1560}}, "target_slot": "命中的栏位标签", "basis": "例如：位于表格第3行右侧空白单元格中心，左侧标签为「设计单位（盖章）」，已排除同页建设单位/甲方栏位", "confidence": 0.93, "in_table_cell": true, "occludes_key_field": false, "existing_stamp_detected": false}`,
+                            `本页未找到匹配「${roleProfile.role}」角色的签署区时输出：{"status": "not_found", "role": "${roleProfile.role}", "type": null, "target_slot": "", "basis": "说明本页实际包含哪些栏位以及为何无当前角色匹配区", "confidence": 0}`,
+                            '坐标说明：推荐以整张输入图像左上角为 (0,0)、右下角为 (1,1) 的归一化相对坐标（coord_space="normalized_0_1"）；若输出像素坐标（coord_space="pixel"），必须填写准确的 scale_base（width/height）作为换算基准。'
                         ].filter(Boolean).join('\n')
                     },
                     {
@@ -1837,36 +1968,56 @@
         ];
     }
 
-    function normalizeCoordinatePair(rawX, rawY, coordSpace, imageWidth, imageHeight) {
+    function normalizeCoordinatePair(rawX, rawY, coordSpace, imageWidth, imageHeight, scaleBase = null) {
         const x = Number(rawX);
         const y = Number(rawY);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+        const baseW = Number(scaleBase?.width || scaleBase?.w) > 0 ? Number(scaleBase.width || scaleBase.w) : Number(imageWidth);
+        const baseH = Number(scaleBase?.height || scaleBase?.h) > 0 ? Number(scaleBase.height || scaleBase.h) : Number(imageHeight);
         const space = String(coordSpace || '').toLowerCase();
         if (space.includes('1000')) {
-            return { xNorm: x / 1000, yNorm: y / 1000, resolvedSpace: 'normalized_0_1000' };
+            return { xNorm: x / 1000, yNorm: y / 1000, resolvedSpace: 'normalized_0_1000', scaleBase: { width: 1000, height: 1000 } };
         }
         if (space.includes('pixel') || space.includes('px')) {
-            if (!imageWidth || !imageHeight) return null;
-            return { xNorm: x / imageWidth, yNorm: y / imageHeight, resolvedSpace: 'pixel' };
+            if (!baseW || !baseH) return null;
+            return { xNorm: x / baseW, yNorm: y / baseH, resolvedSpace: 'pixel', scaleBase: { width: baseW, height: baseH } };
         }
         if (x >= 0 && x <= 1 && y >= 0 && y <= 1) {
-            return { xNorm: x, yNorm: y, resolvedSpace: 'normalized_0_1' };
+            return { xNorm: x, yNorm: y, resolvedSpace: 'normalized_0_1', scaleBase: { width: baseW || 1, height: baseH || 1 } };
         }
         if (x > 1 || y > 1) {
             if (x <= 100 && y <= 100 && space.includes('percent')) {
-                return { xNorm: x / 100, yNorm: y / 100, resolvedSpace: 'percent_0_100' };
+                return { xNorm: x / 100, yNorm: y / 100, resolvedSpace: 'percent_0_100', scaleBase: { width: 100, height: 100 } };
             }
-            if (imageWidth && imageHeight && x <= imageWidth && y <= imageHeight && (x > 1000 || y > 1000)) {
-                return { xNorm: x / imageWidth, yNorm: y / imageHeight, resolvedSpace: 'pixel' };
+            if (baseW && baseH && x <= baseW && y <= baseH && (scaleBase || x > 1000 || y > 1000)) {
+                return { xNorm: x / baseW, yNorm: y / baseH, resolvedSpace: 'pixel', scaleBase: { width: baseW, height: baseH } };
             }
             if (x <= 1000 && y <= 1000) {
-                return { xNorm: x / 1000, yNorm: y / 1000, resolvedSpace: 'normalized_0_1000' };
+                return { xNorm: x / 1000, yNorm: y / 1000, resolvedSpace: 'normalized_0_1000', scaleBase: { width: 1000, height: 1000 } };
             }
-            if (imageWidth && imageHeight && x <= imageWidth && y <= imageHeight) {
-                return { xNorm: x / imageWidth, yNorm: y / imageHeight, resolvedSpace: 'pixel' };
+            if (baseW && baseH && x <= baseW && y <= baseH) {
+                return { xNorm: x / baseW, yNorm: y / baseH, resolvedSpace: 'pixel', scaleBase: { width: baseW, height: baseH } };
             }
         }
         return null;
+    }
+
+    function normalizeVisionSlotType(rawType, targetSlot = '') {
+        const t = String(rawType || '').trim().toLowerCase();
+        if (['seal', 'stamp', 'company_seal', '公章', '盖章', '印章'].includes(t)) {
+            return AI_VISION_SLOT_TYPES.SEAL;
+        }
+        if (['signature', 'sign', 'handwriting', 'handwritten', '签名', '签字', '手写签名'].includes(t)) {
+            return AI_VISION_SLOT_TYPES.SIGNATURE;
+        }
+        const slot = String(targetSlot || '');
+        if (/(盖章|公章|单位章|执业章)/.test(slot) && !/(签字|签名|人员)/.test(slot)) {
+            return AI_VISION_SLOT_TYPES.SEAL;
+        }
+        if (/(签字|签名|人员|设计人|负责人)/.test(slot)) {
+            return AI_VISION_SLOT_TYPES.SIGNATURE;
+        }
+        return AI_VISION_SLOT_TYPES.SEAL;
     }
 
     function parseVisionLocateResponse(rawContent, imageWidth = 1000, imageHeight = 1400) {
@@ -1875,6 +2026,33 @@
             : extractJsonObjectFromText(rawContent);
         if (!obj || typeof obj !== 'object') {
             return { ok: false, errorCode: 'unparseable_response', reason: '模型返回内容无法解析为合法 JSON 定位结果' };
+        }
+
+        const rawStatus = String(obj.status || '').trim().toLowerCase();
+        const isNotFound = rawStatus === 'not_found'
+            || rawStatus === 'notfound'
+            || rawStatus === 'none'
+            || obj.found === false
+            || obj.not_found === true;
+        const basisText = String(obj.basis || obj.evidence || obj.reason || obj.explanation || '').trim();
+        if (isNotFound) {
+            return {
+                ok: true,
+                status: 'not_found',
+                role: String(obj.role || '').trim(),
+                slotType: null,
+                xNorm: null,
+                yNorm: null,
+                resolvedSpace: null,
+                scaleBase: { width: imageWidth, height: imageHeight },
+                confidence: 0,
+                basis: basisText || '当前页未找到与当前签署角色匹配的签署栏位',
+                reason: basisText || '当前页未找到与当前签署角色匹配的签署栏位',
+                targetSlot: String(obj.target_slot || obj.slot || '').trim(),
+                inTableCell: false,
+                occludesKeyField: false,
+                existingStampDetected: false
+            };
         }
 
         let rawX = obj.x ?? obj.center_x ?? obj.cx;
@@ -1889,7 +2067,10 @@
             rawY = (Number(obj.bbox[1]) + Number(obj.bbox[3])) / 2;
         }
 
-        const normalized = normalizeCoordinatePair(rawX, rawY, obj.coord_space || obj.coordinate_space, imageWidth, imageHeight);
+        const declaredScaleBase = obj.scale_base || ((obj.image_width && obj.image_height)
+            ? { width: obj.image_width, height: obj.image_height }
+            : null);
+        const normalized = normalizeCoordinatePair(rawX, rawY, obj.coord_space || obj.coordinate_space, imageWidth, imageHeight, declaredScaleBase);
         if (!normalized) {
             return { ok: false, errorCode: 'invalid_coordinates', reason: '模型未返回有效的落章中心点坐标' };
         }
@@ -1906,14 +2087,24 @@
         }
         confidence = clampNumber(confidence, 0, 1);
 
+        const targetSlot = String(obj.target_slot || obj.slot || '').trim();
+        const slotType = normalizeVisionSlotType(obj.type || obj.slot_type || obj.sign_type, targetSlot);
+        const inTableCell = obj.outside_table === true ? false : (obj.in_table_cell !== false);
+
         return {
             ok: true,
+            status: 'found',
+            role: String(obj.role || '').trim(),
+            slotType,
             xNorm: Math.round(normalized.xNorm * 10000) / 10000,
             yNorm: Math.round(normalized.yNorm * 10000) / 10000,
             resolvedSpace: normalized.resolvedSpace,
+            scaleBase: normalized.scaleBase,
             confidence: Math.round(confidence * 1000) / 1000,
-            reason: String(obj.reason || obj.explanation || '视觉模型已定位空白签章栏位').trim(),
-            targetSlot: String(obj.target_slot || obj.slot || '').trim(),
+            basis: basisText || '视觉模型已根据版面结构定位目标角色空白签署格',
+            reason: basisText || '视觉模型已根据版面结构定位目标角色空白签署格',
+            targetSlot,
+            inTableCell,
             occludesKeyField: Boolean(obj.occludes_key_field ?? obj.occludes_text ?? obj.overlap_text),
             existingStampDetected: Boolean(obj.existing_stamp_detected ?? obj.has_existing_stamp ?? obj.already_signed)
         };
@@ -2022,7 +2213,23 @@
         };
     }
 
-    function evaluateSurveyVisionSafety(parsedResult, localCheck, minConfidence = DEFAULT_AI_VISION_MIN_CONFIDENCE) {
+    function checkRoleSemanticMismatch(expectedRole, targetSlot = '') {
+        const profile = getSigningRoleProfile(expectedRole);
+        const slotText = String(targetSlot || '').trim();
+        if (!slotText) return { mismatched: false, reason: '' };
+        const hasSelf = profile.selfKeywords.some(kw => slotText.includes(kw));
+        if (hasSelf) return { mismatched: false, reason: '' };
+        const hitForbidden = profile.forbiddenKeywords.find(kw => slotText.includes(kw));
+        if (hitForbidden) {
+            return {
+                mismatched: true,
+                reason: `角色归属冲突：当前签署角色为「${profile.role}」，但模型返回的栏位「${slotText}」属于非本角色（命中排除方「${hitForbidden}」），禁止落章`
+            };
+        }
+        return { mismatched: false, reason: '' };
+    }
+
+    function evaluateSurveyVisionSafety(parsedResult, localCheck, minConfidence = DEFAULT_AI_VISION_MIN_CONFIDENCE, expectedRole = DEFAULT_AI_VISION_SIGNING_ROLE) {
         if (!parsedResult || !parsedResult.ok) {
             return {
                 safe: false,
@@ -2030,18 +2237,40 @@
                 reason: parsedResult?.reason || '模型返回结果不可解析'
             };
         }
+        if (parsedResult.status === 'not_found') {
+            return {
+                safe: false,
+                code: 'not_found',
+                reason: `未找到匹配当前签署角色「${normalizeSigningRole(expectedRole)}」的签署栏位（not_found）：${parsedResult.basis || parsedResult.reason}`
+            };
+        }
+        const roleCheck = checkRoleSemanticMismatch(expectedRole, parsedResult.targetSlot);
+        if (roleCheck.mismatched) {
+            return {
+                safe: false,
+                code: 'role_mismatch',
+                reason: roleCheck.reason
+            };
+        }
+        if (parsedResult.inTableCell === false) {
+            return {
+                safe: false,
+                code: 'outside_table',
+                reason: `模型坐标位于表格有效签章单元格之外（${parsedResult.basis || parsedResult.reason}），禁止自动落章`
+            };
+        }
         if (parsedResult.existingStampDetected) {
             return {
                 safe: false,
                 code: 'existing_stamp_detected',
-                reason: `模型检测到目标栏位已有印章或已签署（${parsedResult.reason}），禁止自动落章`
+                reason: `模型检测到目标栏位已有印章或已签署（${parsedResult.basis || parsedResult.reason}），禁止自动落章`
             };
         }
         if (parsedResult.occludesKeyField) {
             return {
                 safe: false,
                 code: 'occludes_key_field',
-                reason: `模型检测到落章位置可能遮挡关键字段（${parsedResult.reason}），禁止自动落章`
+                reason: `模型检测到落章位置可能遮挡文字或关键字段（${parsedResult.basis || parsedResult.reason}），禁止自动落章`
             };
         }
         if (parsedResult.confidence < minConfidence) {
@@ -2108,6 +2337,8 @@
             fileName: String(entry.fileName || '未知文件').slice(0, 160),
             documentCategory: String(entry.documentCategory || 'survey_report'),
             matchedKeyword: String(entry.matchedKeyword || ''),
+            signingRole: normalizeSigningRole(entry.signingRole || getAiVisionConfig().signingRole),
+            slotType: entry.slotType ? String(entry.slotType) : '',
             modelName: String(entry.modelName || getAiVisionConfig().model || DEFAULT_AI_VISION_MODEL),
             aiStatus: String(entry.aiStatus || 'fallback'),
             confidence: (entry.confidence !== null && entry.confidence !== undefined && entry.confidence !== '' && Number.isFinite(Number(entry.confidence)))
@@ -2115,14 +2346,17 @@
                 : null,
             finalSource: String(entry.finalSource || LEDGER_FINAL_SOURCES.MANUAL),
             position: entry.position || null,
-            reason: String(entry.reason || '').slice(0, 240),
-            fallbackReason: String(entry.fallbackReason || '').slice(0, 240),
+            basis: String(entry.basis || entry.reason || '').slice(0, 260),
+            reason: String(entry.reason || entry.basis || '').slice(0, 260),
+            fallbackReason: String(entry.fallbackReason || '').slice(0, 260),
             proofreadStatus: String(entry.proofreadStatus || 'not_run')
         };
         const updated = [record, ...list].slice(0, 500);
         writeDualStorageValue(SIGN_AUDIT_LEDGER_KEY, updated);
         addAutoSignEvent('sign_audit_ledger_record', {
             fileName: record.fileName,
+            signingRole: record.signingRole,
+            slotType: record.slotType,
             modelName: record.modelName,
             aiStatus: record.aiStatus,
             confidence: record.confidence,
@@ -2147,11 +2381,13 @@
         try {
             const list = getSignAuditLedger();
             const escapeCsv = val => `"${String(val ?? '').replace(/"/g, '""')}"`;
-            const header = ['时间', '文件名', '命中关键词', '模型名', 'AI状态', '置信度', '最终位置来源', '页码', '归一化坐标', '落章校对', '定位理由/回退原因'];
+            const header = ['时间', '文件名', '命中关键词', '签署角色', '栏位类型', '模型名', 'AI状态', '置信度', '最终位置来源', '页码', '归一化坐标', '落章校对', '识别依据/回退原因'];
             const rows = list.map(item => [
                 item.timestamp,
                 item.fileName,
                 item.matchedKeyword,
+                item.signingRole || '',
+                item.slotType || '',
                 item.modelName,
                 item.aiStatus,
                 item.confidence === null ? '' : `${Math.round(item.confidence * 100)}%`,
@@ -2159,7 +2395,7 @@
                 item.position?.pageNumber || '',
                 item.position ? `${item.position.xRatio},${item.position.yRatio}` : '',
                 item.proofreadStatus,
-                item.fallbackReason || item.reason
+                item.fallbackReason || item.basis || item.reason
             ].map(escapeCsv).join(','));
             const csv = '\ufeff' + [header.map(escapeCsv).join(','), ...rows].join('\n');
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -2276,10 +2512,11 @@
                     <tr style="background:#f5f7fa;color:#303133;text-align:left;">
                         <th style="padding:8px;border:1px solid #ebeef5;">时间</th>
                         <th style="padding:8px;border:1px solid #ebeef5;">文件名</th>
+                        <th style="padding:8px;border:1px solid #ebeef5;">角色 / 类型</th>
                         <th style="padding:8px;border:1px solid #ebeef5;">模型名</th>
                         <th style="padding:8px;border:1px solid #ebeef5;">置信度</th>
                         <th style="padding:8px;border:1px solid #ebeef5;">最终来源</th>
-                        <th style="padding:8px;border:1px solid #ebeef5;">状态与说明</th>
+                        <th style="padding:8px;border:1px solid #ebeef5;">页码与依据/说明</th>
                     </tr>
                 </thead>
                 <tbody></tbody>
@@ -2290,20 +2527,23 @@
                 const sourceColor = item.finalSource === LEDGER_FINAL_SOURCES.AI
                     ? '#237804'
                     : item.finalSource === LEDGER_FINAL_SOURCES.ANCHOR ? '#1677d2' : '#ad6800';
+                const roleTypeText = `${item.signingRole || DEFAULT_AI_VISION_SIGNING_ROLE}${item.slotType ? ` / ${item.slotType}` : ''}`;
+                const pagePrefix = item.position?.pageNumber ? `[第${item.position.pageNumber}页] ` : '';
                 const cells = [
                     item.timestamp,
                     item.fileName,
+                    roleTypeText,
                     item.modelName,
                     item.confidence === null ? '-' : `${Math.round(item.confidence * 100)}%`,
                     item.finalSource,
-                    item.fallbackReason || item.reason || item.aiStatus
+                    `${pagePrefix}${item.fallbackReason || item.basis || item.reason || item.aiStatus}`
                 ];
                 cells.forEach((cellVal, idx) => {
                     const td = document.createElement('td');
                     td.style.padding = '7px 8px';
                     td.style.border = '1px solid #ebeef5';
                     td.style.verticalAlign = 'top';
-                    if (idx === 4) {
+                    if (idx === 5) {
                         td.style.fontWeight = '700';
                         td.style.color = sourceColor;
                     }
@@ -2375,6 +2615,9 @@
 
             const fileLine = document.createElement('div');
             fileLine.textContent = `当前文件：${detection.fileName}（命中关键词「${detection.matchedKeyword}」）`;
+            const roleLine = document.createElement('div');
+            roleLine.style.marginTop = '4px';
+            roleLine.textContent = `当前签署角色：${getAiVisionConfig().signingRole}（仅匹配本角色对应签署栏，不误签他方栏位）`;
             const capLine = document.createElement('div');
             capLine.style.marginTop = '4px';
             capLine.style.display = 'flex';
@@ -2393,6 +2636,7 @@
             capLine.appendChild(capPill);
             capLine.appendChild(capModel);
             metaBox.appendChild(fileLine);
+            metaBox.appendChild(roleLine);
             metaBox.appendChild(capLine);
             if (capability?.status !== AI_VISION_CAPABILITY_STATUS.AVAILABLE || capability?.stale) {
                 const warnNote = document.createElement('div');
@@ -2467,11 +2711,29 @@
 
     function showAiStampPreviewOverlay(previewContext) {
         removeSurveyUiOverlays(true);
-        const { canvas, canvasBox, xNorm, yNorm, confidence, reason, targetSlot, modelName, pageNumber, totalPages, localCheck, sourceLabel } = previewContext;
+        const {
+            canvas,
+            canvasBox,
+            xNorm,
+            yNorm,
+            confidence,
+            basis,
+            reason,
+            targetSlot,
+            signingRole,
+            slotType,
+            scaleBase,
+            modelName,
+            pageNumber,
+            totalPages,
+            localCheck,
+            sourceLabel
+        } = previewContext;
         try { canvasBox.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' }); } catch (e) {}
 
         let currentXNorm = clampNumber(xNorm, 0.02, 0.98);
         let currentYNorm = clampNumber(yNorm, 0.02, 0.98);
+        const isSignatureSlot = slotType === AI_VISION_SLOT_TYPES.SIGNATURE;
 
         return new Promise(resolve => {
             activeSurveyModalResolver = resolve;
@@ -2483,14 +2745,15 @@
 
             const overlay = document.createElement('div');
             overlay.setAttribute('data-auto-sign-ai-preview-overlay', 'true');
+            overlay.setAttribute('data-auto-sign-preview-slot-type', slotType || AI_VISION_SLOT_TYPES.SEAL);
             overlay.style.position = 'absolute';
-            overlay.style.width = '112px';
-            overlay.style.height = '112px';
+            overlay.style.width = isSignatureSlot ? '138px' : '112px';
+            overlay.style.height = isSignatureSlot ? '62px' : '112px';
             overlay.style.transform = 'translate(-50%, -50%)';
-            overlay.style.borderRadius = '50%';
-            overlay.style.border = '2.5px dashed #dc2626';
-            overlay.style.backgroundColor = 'rgba(220, 38, 38, 0.18)';
-            overlay.style.boxShadow = '0 0 0 4px rgba(220, 38, 38, 0.10)';
+            overlay.style.borderRadius = isSignatureSlot ? '10px' : '50%';
+            overlay.style.border = isSignatureSlot ? '2.5px dashed #1677d2' : '2.5px dashed #dc2626';
+            overlay.style.backgroundColor = isSignatureSlot ? 'rgba(22, 119, 210, 0.16)' : 'rgba(220, 38, 38, 0.18)';
+            overlay.style.boxShadow = isSignatureSlot ? '0 0 0 4px rgba(22, 119, 210, 0.10)' : '0 0 0 4px rgba(220, 38, 38, 0.10)';
             overlay.style.zIndex = '9998';
             overlay.style.cursor = 'move';
             overlay.style.userSelect = 'none';
@@ -2501,19 +2764,21 @@
             overlay.style.pointerEvents = 'auto';
 
             const innerRing = document.createElement('div');
-            innerRing.style.width = '88px';
-            innerRing.style.height = '88px';
-            innerRing.style.borderRadius = '50%';
-            innerRing.style.border = '1.5px solid rgba(220, 38, 38, 0.65)';
+            innerRing.style.width = isSignatureSlot ? '122px' : '88px';
+            innerRing.style.height = isSignatureSlot ? '46px' : '88px';
+            innerRing.style.borderRadius = isSignatureSlot ? '6px' : '50%';
+            innerRing.style.border = isSignatureSlot ? '1.5px solid rgba(22, 119, 210, 0.6)' : '1.5px solid rgba(220, 38, 38, 0.65)';
             innerRing.style.display = 'flex';
             innerRing.style.flexDirection = 'column';
             innerRing.style.alignItems = 'center';
             innerRing.style.justifyContent = 'center';
-            innerRing.style.color = '#b91c1c';
+            innerRing.style.color = isSignatureSlot ? '#1677d2' : '#b91c1c';
             innerRing.style.fontWeight = '700';
             innerRing.style.fontSize = '11px';
             innerRing.style.textAlign = 'center';
-            innerRing.innerHTML = '<div style="font-size:16px;line-height:1;">★</div><div style="margin-top:3px;">AI 预落章</div><div style="font-size:10px;opacity:0.85;">待确认</div>';
+            innerRing.innerHTML = isSignatureSlot
+                ? `<div style="font-size:12px;">AI 预签名 (signature)</div><div style="font-size:10px;opacity:0.85;">${signingRole || DEFAULT_AI_VISION_SIGNING_ROLE} · 待确认</div>`
+                : `<div style="font-size:16px;line-height:1;">★</div><div style="margin-top:2px;">AI 预落章</div><div style="font-size:10px;opacity:0.85;">${signingRole || DEFAULT_AI_VISION_SIGNING_ROLE} · seal</div>`;
             overlay.appendChild(innerRing);
 
             const crosshair = document.createElement('div');
@@ -2521,7 +2786,7 @@
             crosshair.style.width = '10px';
             crosshair.style.height = '10px';
             crosshair.style.borderRadius = '50%';
-            crosshair.style.backgroundColor = '#dc2626';
+            crosshair.style.backgroundColor = isSignatureSlot ? '#1677d2' : '#dc2626';
             crosshair.style.opacity = '0.75';
             overlay.appendChild(crosshair);
 
@@ -2542,7 +2807,7 @@
             panel.style.right = '20px';
             panel.style.top = '64px';
             panel.style.zIndex = '10012';
-            panel.style.width = '340px';
+            panel.style.width = '360px';
             panel.style.maxWidth = '92vw';
             panel.style.padding = '14px 16px';
             panel.style.backgroundColor = '#fff';
@@ -2568,10 +2833,11 @@
             coordLine.style.lineHeight = '1.55';
             const updateCoordSummary = () => {
                 const confText = Number.isFinite(confidence) ? `${Math.round(confidence * 100)}%` : '-';
+                const scaleText = scaleBase?.width && scaleBase?.height ? `（图像基准 ${scaleBase.width}×${scaleBase.height}）` : '';
                 coordLine.innerText = [
-                    `模型：${modelName || DEFAULT_AI_VISION_MODEL}`,
-                    `置信度：${confText} ｜ 第 ${pageNumber}/${totalPages} 页`,
-                    `归一化中心坐标：(${currentXNorm.toFixed(3)}, ${currentYNorm.toFixed(3)})`,
+                    `签署角色：${signingRole || DEFAULT_AI_VISION_SIGNING_ROLE} ｜ 栏位类型：${getSlotTypeLabel(slotType)}`,
+                    `模型：${modelName || DEFAULT_AI_VISION_MODEL} ｜ 置信度：${confText} ｜ 第 ${pageNumber}/${totalPages} 页`,
+                    `归一化中心坐标：(${currentXNorm.toFixed(3)}, ${currentYNorm.toFixed(3)})${scaleText}`,
                     targetSlot ? `目标栏位：${targetSlot}` : ''
                 ].filter(Boolean).join('\n');
             };
@@ -2584,7 +2850,7 @@
             reasonBox.style.backgroundColor = '#ecf5ff';
             reasonBox.style.color = '#1f2d3d';
             reasonBox.style.lineHeight = '1.5';
-            reasonBox.innerText = `定位理由：${reason || '模型已找到空白签章栏位'}`;
+            reasonBox.innerText = `识别依据：${basis || reason || '模型已根据版面结构定位空白签署格'}`;
 
             const checkBox = document.createElement('div');
             checkBox.style.marginTop = '8px';
@@ -2593,7 +2859,7 @@
             checkBox.style.backgroundColor = '#f0f9eb';
             checkBox.style.color = '#237804';
             checkBox.style.lineHeight = '1.45';
-            checkBox.innerText = `${localCheck?.reason || '本地安全预检通过'}（可拖动红色半透明预落章微调位置）`;
+            checkBox.innerText = `${localCheck?.reason || '本地安全预检通过'}（可拖动半透明预览框微调位置）`;
 
             // 支持拖动半透明预览圈微调
             let dragging = false;
@@ -2738,11 +3004,12 @@
             detailBox.style.lineHeight = '1.5';
             detailBox.innerText = [
                 `文件：${fallbackInfo.fileName || '未知文件'}`,
-                `模型：${fallbackInfo.modelName || DEFAULT_AI_VISION_MODEL}`,
+                `签署角色：${fallbackInfo.signingRole || DEFAULT_AI_VISION_SIGNING_ROLE} ｜ 模型：${fallbackInfo.modelName || DEFAULT_AI_VISION_MODEL}`,
+                fallbackInfo.scannedSummary ? `多页扫描结果：${fallbackInfo.scannedSummary}` : '',
                 fallbackInfo.anchorFallback?.available
                     ? `确定性兜底：表格锚点模板“${fallbackInfo.anchorFallback.template.name}”已匹配第 ${fallbackInfo.anchorFallback.pageNumber} 页，可切换预览确认`
                     : `确定性兜底：${fallbackInfo.anchorFallback?.reason || '无可用表格锚点模板'}，已交由人工手动定位`
-            ].join('\n');
+            ].filter(Boolean).join('\n');
 
             const btnRow = document.createElement('div');
             btnRow.style.display = 'flex';
@@ -2971,6 +3238,104 @@
         });
     }
 
+    async function locateSurveySlotAcrossPages(detection, config) {
+        const pages = getSurveyCandidatePages();
+        if (!pages.length) {
+            return { ok: false, code: 'missing_canvas', reason: '未找到可用的勘察报告签章画布区域', confidence: null, scannedPages: [] };
+        }
+        const visiblePage = pickSurveyTargetPageBox() || pages[0];
+        const scanOrder = buildSurveyPageScanOrder(pages, visiblePage.pageNumber);
+        const scannedPages = [];
+        let rejectedHazard = null;
+
+        for (const page of scanOrder) {
+            if (!isRunning || manualStopped) {
+                return { ok: false, cancelled: true, code: 'stopped', reason: '流程已停止', confidence: null, scannedPages };
+            }
+            setStatus(`正在用视觉模型（${config.model}）分析第 ${page.pageNumber}/${page.totalPages} 页（角色：${config.signingRole}）...`, 'running');
+            const capture = captureFormRegionScreenshot(page.canvas, page.canvasBox, page.pageNumber, page.totalPages);
+            if (!capture.ok) {
+                return { ok: false, code: capture.reasonCode, reason: capture.reason, confidence: null, scannedPages };
+            }
+
+            const textContext = collectPageTextContext(detection, page.canvasBox);
+            const messages = buildSurveyVisionLocatePrompt(
+                { ...textContext, imageDataUrl: capture.dataUrl, imageWidth: capture.imageWidth, imageHeight: capture.imageHeight },
+                page.pageNumber,
+                page.totalPages
+            );
+            const apiResp = await sendAiVisionChatCompletion(config, messages, config.timeoutMs);
+            if (!apiResp.ok) {
+                return { ok: false, code: apiResp.errorCode, reason: apiResp.reason, confidence: null, scannedPages };
+            }
+
+            const parsed = parseVisionLocateResponse(apiResp.content, capture.imageWidth, capture.imageHeight);
+            if (!parsed.ok) {
+                if (!rejectedHazard) {
+                    rejectedHazard = { code: parsed.errorCode, reason: `第 ${page.pageNumber} 页：${parsed.reason}`, confidence: null, slotType: '' };
+                }
+                scannedPages.push({ pageNumber: page.pageNumber, status: 'invalid', summary: parsed.reason });
+                continue;
+            }
+
+            if (parsed.status === 'not_found') {
+                scannedPages.push({ pageNumber: page.pageNumber, status: 'not_found', summary: parsed.basis });
+                addAutoSignEvent('survey_vision_page_not_found', {
+                    pageNumber: page.pageNumber,
+                    totalPages: page.totalPages,
+                    signingRole: config.signingRole,
+                    basis: parsed.basis
+                }, 'info');
+                continue;
+            }
+
+            const localCheck = inspectTargetRegionLocally(
+                page.canvas,
+                page.canvasBox,
+                parsed.xNorm,
+                parsed.yNorm,
+                capture.existingOverlays
+            );
+            const safety = evaluateSurveyVisionSafety(parsed, localCheck, config.minConfidence, config.signingRole);
+            if (safety.safe) {
+                scannedPages.push({ pageNumber: page.pageNumber, status: 'matched', summary: `${parsed.targetSlot} (${parsed.slotType}, ${Math.round(parsed.confidence * 100)}%)` });
+                return { ok: true, page, capture, parsed, localCheck, scannedPages };
+            }
+
+            scannedPages.push({ pageNumber: page.pageNumber, status: safety.code, summary: safety.reason });
+            if (!rejectedHazard) {
+                rejectedHazard = {
+                    code: safety.code,
+                    reason: pages.length > 1 ? `第 ${page.pageNumber} 页：${safety.reason}` : safety.reason,
+                    confidence: parsed.confidence,
+                    slotType: parsed.slotType || ''
+                };
+            }
+        }
+
+        if (rejectedHazard) {
+            return {
+                ok: false,
+                code: rejectedHazard.code,
+                reason: rejectedHazard.reason,
+                confidence: rejectedHazard.confidence,
+                slotType: rejectedHazard.slotType,
+                scannedPages
+            };
+        }
+
+        const pageNotes = scannedPages.map(item => `第${item.pageNumber}页(${item.status})`).join('、');
+        return {
+            ok: false,
+            code: 'not_found',
+            reason: `已扫描全部 ${pages.length} 页，均未找到匹配当前签署角色「${config.signingRole}」的签署栏位（not_found），已中止自动落章`,
+            confidence: null,
+            slotType: '',
+            scannedSummary: pageNotes,
+            scannedPages
+        };
+    }
+
     async function handleSurveyReportSignProcess(signatureModuleNow, detection) {
         const config = getAiVisionConfig();
         const capability = getEffectiveAiVisionCapability(config);
@@ -2983,7 +3348,7 @@
         } else if (isSurveyPromptSuppressedThisSession()) {
             userChoice = SURVEY_PROMPT_CHOICES.DISMISS;
         } else {
-            setStatus(`检测到疑似勘察报告（${detection.matchedKeyword}），等待确认定位方式...`, 'waiting');
+            setStatus(`检测到疑似勘察报告（${detection.matchedKeyword}，角色：${config.signingRole}），等待确认定位方式...`, 'waiting');
             const promptResult = await showSurveyReportPromptDialog(detection, capability);
             if (!promptResult || promptResult.cancelled) {
                 return { handled: true, signed: false };
@@ -3001,6 +3366,7 @@
             appendSignAuditLedger({
                 fileName: detection.fileName,
                 matchedKeyword: detection.matchedKeyword,
+                signingRole: config.signingRole,
                 modelName: config.model,
                 aiStatus: 'skipped_by_user',
                 confidence: null,
@@ -3014,6 +3380,7 @@
             appendSignAuditLedger({
                 fileName: detection.fileName,
                 matchedKeyword: detection.matchedKeyword,
+                signingRole: config.signingRole,
                 modelName: config.model,
                 aiStatus: 'manual',
                 confidence: null,
@@ -3025,14 +3392,16 @@
             return { handled: true, signed: false };
         }
 
-        const executeSafeFallback = async (code, reason, confidence = null) => {
+        const executeSafeFallback = async (code, reason, confidence = null, extra = {}) => {
             const anchorFallback = await tryDeterministicAnchorFallback();
             setStatus(`AI 视觉定位回退：${reason}`, 'error');
             const decision = await showSurveyFallbackPanel({
                 code,
                 reason,
                 fileName: detection.fileName,
+                signingRole: config.signingRole,
                 modelName: config.model,
+                scannedSummary: extra.scannedSummary || '',
                 anchorFallback
             });
 
@@ -3044,8 +3413,11 @@
                     xNorm: match.targetXRatio,
                     yNorm: match.targetYRatio,
                     confidence: null,
+                    basis: `已从 AI 安全回退至表格锚点模板“${template.name}”（原因：${reason}）`,
                     reason: `已从 AI 安全回退至表格锚点模板“${template.name}”（原因：${reason}）`,
                     targetSlot: template.name,
+                    signingRole: config.signingRole,
+                    slotType: AI_VISION_SLOT_TYPES.SEAL,
                     modelName: `${config.model} → 表格锚点兜底`,
                     pageNumber,
                     totalPages,
@@ -3056,6 +3428,8 @@
                     appendSignAuditLedger({
                         fileName: detection.fileName,
                         matchedKeyword: detection.matchedKeyword,
+                        signingRole: config.signingRole,
+                        slotType: extra.slotType || '',
                         modelName: config.model,
                         aiStatus: 'fallback',
                         confidence,
@@ -3076,8 +3450,10 @@
                     yNorm: previewRes.yNorm,
                     pageNumber,
                     confidence,
+                    slotType: AI_VISION_SLOT_TYPES.SEAL,
                     aiStatus: 'fallback',
                     finalSource: LEDGER_FINAL_SOURCES.ANCHOR,
+                    basis: `表格锚点模板“${template.name}”兜底落章`,
                     reason: `表格锚点模板“${template.name}”兜底落章`,
                     fallbackReason: reason
                 });
@@ -3086,6 +3462,8 @@
             appendSignAuditLedger({
                 fileName: detection.fileName,
                 matchedKeyword: detection.matchedKeyword,
+                signingRole: config.signingRole,
+                slotType: extra.slotType || '',
                 modelName: config.model,
                 aiStatus: 'fallback',
                 confidence,
@@ -3103,51 +3481,36 @@
             return await executeSafeFallback(gate.reasonCode, gate.reason, null);
         }
 
-        const targetPage = pickSurveyTargetPageBox();
-        if (!targetPage) {
-            return await executeSafeFallback('missing_canvas', '未找到可用的勘察报告签章画布区域', null);
+        const locateResult = await locateSurveySlotAcrossPages(detection, config);
+        if (locateResult.cancelled) {
+            return { handled: true, signed: false };
+        }
+        if (!locateResult.ok) {
+            const scannedSummary = locateResult.scannedSummary || (locateResult.scannedPages || [])
+                .map(item => `第${item.pageNumber}页(${item.status})`)
+                .join('、');
+            return await executeSafeFallback(locateResult.code, locateResult.reason, locateResult.confidence ?? null, {
+                slotType: locateResult.slotType || '',
+                scannedSummary
+            });
         }
 
-        setStatus(`正在截取勘察报告第 ${targetPage.pageNumber}/${targetPage.totalPages} 页并请求内网视觉模型（${config.model}）...`, 'running');
-        const capture = captureFormRegionScreenshot(targetPage.canvas, targetPage.canvasBox, targetPage.pageNumber, targetPage.totalPages);
-        if (!capture.ok) {
-            return await executeSafeFallback(capture.reasonCode, capture.reason, null);
-        }
-
-        const textContext = collectPageTextContext(detection, targetPage.canvasBox);
-        const messages = buildSurveyVisionLocatePrompt({ ...textContext, imageDataUrl: capture.dataUrl }, targetPage.pageNumber, targetPage.totalPages);
-        const apiResp = await sendAiVisionChatCompletion(config, messages, config.timeoutMs);
-        if (!apiResp.ok) {
-            return await executeSafeFallback(apiResp.errorCode, apiResp.reason, null);
-        }
-
-        const parsed = parseVisionLocateResponse(apiResp.content, capture.imageWidth, capture.imageHeight);
-        if (!parsed.ok) {
-            return await executeSafeFallback(parsed.errorCode, parsed.reason, null);
-        }
-
-        const localCheck = inspectTargetRegionLocally(
-            targetPage.canvas,
-            targetPage.canvasBox,
-            parsed.xNorm,
-            parsed.yNorm,
-            capture.existingOverlays
-        );
-        const safety = evaluateSurveyVisionSafety(parsed, localCheck, config.minConfidence);
-        if (!safety.safe) {
-            return await executeSafeFallback(safety.code, safety.reason, parsed.confidence);
-        }
+        const { page: targetPage, capture, parsed, localCheck } = locateResult;
 
         // 落章前半透明预览与人工确认
-        setStatus(`AI 已定位（置信度 ${Math.round(parsed.confidence * 100)}%），请在预览位置确认落章`, 'waiting');
+        setStatus(`AI 已定位第 ${targetPage.pageNumber}/${targetPage.totalPages} 页（角色：${config.signingRole}，类型：${parsed.slotType}，置信度 ${Math.round(parsed.confidence * 100)}%），请确认落章`, 'waiting');
         const previewResult = await showAiStampPreviewOverlay({
             canvas: targetPage.canvas,
             canvasBox: targetPage.canvasBox,
             xNorm: parsed.xNorm,
             yNorm: parsed.yNorm,
             confidence: parsed.confidence,
+            basis: parsed.basis,
             reason: parsed.reason,
             targetSlot: parsed.targetSlot,
+            signingRole: config.signingRole,
+            slotType: parsed.slotType,
+            scaleBase: parsed.scaleBase || { width: capture.imageWidth, height: capture.imageHeight },
             modelName: config.model,
             pageNumber: targetPage.pageNumber,
             totalPages: targetPage.totalPages,
@@ -3158,11 +3521,14 @@
             appendSignAuditLedger({
                 fileName: detection.fileName,
                 matchedKeyword: detection.matchedKeyword,
+                signingRole: config.signingRole,
+                slotType: parsed.slotType,
                 modelName: config.model,
                 aiStatus: 'manual',
                 confidence: parsed.confidence,
                 finalSource: LEDGER_FINAL_SOURCES.MANUAL,
                 position: { pageNumber: targetPage.pageNumber, xRatio: parsed.xNorm, yRatio: parsed.yNorm },
+                basis: parsed.basis,
                 reason: parsed.reason,
                 fallbackReason: previewResult?.action === 'manual' ? '用户在落章前预览阶段选择改为手动定位' : '用户在落章前预览阶段取消签署'
             });
@@ -3181,8 +3547,10 @@
             yNorm: previewResult.yNorm,
             pageNumber: targetPage.pageNumber,
             confidence: parsed.confidence,
+            slotType: parsed.slotType,
             aiStatus: 'success',
             finalSource: LEDGER_FINAL_SOURCES.AI,
+            basis: parsed.basis,
             reason: parsed.reason,
             fallbackReason: ''
         });
@@ -3198,11 +3566,15 @@
         yNorm,
         pageNumber,
         confidence,
+        slotType,
         aiStatus,
         finalSource,
+        basis,
         reason,
         fallbackReason
     }) {
+        try { canvasBox.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' }); } catch (e) {}
+        await new Promise(resolve => setTimeout(resolve, 100));
         const initialOverlays = new Set(document.querySelectorAll(SELECTORS.signatureOverlay));
         const liveRect = canvas.getBoundingClientRect();
         const coords = convertNormalizedToPageCoords(xNorm, yNorm, liveRect);
@@ -3229,11 +3601,14 @@
                 appendSignAuditLedger({
                     fileName: detection.fileName,
                     matchedKeyword: detection.matchedKeyword,
+                    signingRole: config.signingRole,
+                    slotType: slotType || '',
                     modelName: config.model,
                     aiStatus: 'fallback',
                     confidence,
                     finalSource: LEDGER_FINAL_SOURCES.MANUAL,
                     position: { pageNumber, xRatio: xNorm, yRatio: yNorm },
+                    basis,
                     reason,
                     fallbackReason: `落章后视觉校对拦截：${proofread.issues.join('；')}`,
                     proofreadStatus
@@ -3265,11 +3640,14 @@
         appendSignAuditLedger({
             fileName: detection.fileName,
             matchedKeyword: detection.matchedKeyword,
+            signingRole: config.signingRole,
+            slotType: slotType || '',
             modelName: config.model,
             aiStatus,
             confidence,
             finalSource,
             position: { pageNumber, xRatio: xNorm, yRatio: yNorm },
+            basis,
             reason,
             fallbackReason,
             proofreadStatus
@@ -4129,6 +4507,46 @@
         apiKeyRow.appendChild(apiKeyInput);
         apiKeyRow.appendChild(toggleKeyBtn);
 
+        const signingRoleSelect = document.createElement('select');
+        signingRoleSelect.setAttribute('data-auto-sign-ai-control', 'true');
+        signingRoleSelect.setAttribute('data-auto-sign-ai-signing-role', 'true');
+        signingRoleSelect.style.width = '100%';
+        signingRoleSelect.style.height = '30px';
+        signingRoleSelect.style.border = '1px solid #dcdfe6';
+        signingRoleSelect.style.borderRadius = '6px';
+        signingRoleSelect.style.backgroundColor = '#fff';
+        signingRoleSelect.style.padding = '0 8px';
+        signingRoleSelect.style.fontSize = '12px';
+        SIGNING_ROLE_OPTIONS.forEach(opt => {
+            const option = document.createElement('option');
+            option.value = opt.value;
+            option.innerText = opt.label;
+            option.selected = opt.value === aiConfig.signingRole;
+            signingRoleSelect.appendChild(option);
+        });
+
+        const slotTypePrefSelect = document.createElement('select');
+        slotTypePrefSelect.setAttribute('data-auto-sign-ai-control', 'true');
+        slotTypePrefSelect.setAttribute('data-auto-sign-ai-slot-type-pref', 'true');
+        slotTypePrefSelect.style.width = '100%';
+        slotTypePrefSelect.style.height = '30px';
+        slotTypePrefSelect.style.border = '1px solid #dcdfe6';
+        slotTypePrefSelect.style.borderRadius = '6px';
+        slotTypePrefSelect.style.backgroundColor = '#fff';
+        slotTypePrefSelect.style.padding = '0 8px';
+        slotTypePrefSelect.style.fontSize = '12px';
+        [
+            { value: 'auto', label: '自动区分（signature 签字位 / seal 公章位）' },
+            { value: AI_VISION_SLOT_TYPES.SEAL, label: '优先单位公章位（seal）' },
+            { value: AI_VISION_SLOT_TYPES.SIGNATURE, label: '优先手写签名位（signature）' }
+        ].forEach(opt => {
+            const option = document.createElement('option');
+            option.value = opt.value;
+            option.innerText = opt.label;
+            option.selected = opt.value === aiConfig.slotTypePref;
+            slotTypePrefSelect.appendChild(option);
+        });
+
         const keywordsInput = styleInput(document.createElement('input'));
         keywordsInput.type = 'text';
         keywordsInput.setAttribute('data-auto-sign-ai-control', 'true');
@@ -4140,7 +4558,7 @@
         stampHintInput.type = 'text';
         stampHintInput.setAttribute('data-auto-sign-ai-control', 'true');
         stampHintInput.setAttribute('data-auto-sign-ai-stamp-hint', 'true');
-        stampHintInput.placeholder = DEFAULT_AI_VISION_STAMP_HINT;
+        stampHintInput.placeholder = '可选补充说明（留空则完全按当前签署角色语义自动判定）';
         stampHintInput.value = aiConfig.stampHint;
 
         const minConfRow = document.createElement('div');
@@ -4252,6 +4670,8 @@
                 baseUrl: baseUrlInput.value,
                 model: modelInput.value,
                 apiKey: apiKeyInput.value,
+                signingRole: signingRoleSelect.value,
+                slotTypePref: slotTypePrefSelect.value,
                 stampHint: stampHintInput.value,
                 minConfidence: Number(minConfInput.value)
             });
@@ -4259,7 +4679,7 @@
             renderCapabilityStatus();
         };
 
-        [baseUrlInput, modelInput, apiKeyInput, stampHintInput, minConfInput, keywordsInput].forEach(input => {
+        [baseUrlInput, modelInput, apiKeyInput, signingRoleSelect, slotTypePrefSelect, stampHintInput, minConfInput, keywordsInput].forEach(input => {
             input.onchange = persistAiInputs;
             input.onblur = persistAiInputs;
         });
@@ -4333,6 +4753,10 @@
 
         aiVisionSection.appendChild(aiTitleRow);
         aiVisionSection.appendChild(aiCapabilityBox);
+        aiVisionSection.appendChild(makeFieldLabel('当前签署角色（决定视觉模型找哪一方的签署区）'));
+        aiVisionSection.appendChild(signingRoleSelect);
+        aiVisionSection.appendChild(makeFieldLabel('落章位类型偏好（自动区分签名/公章）'));
+        aiVisionSection.appendChild(slotTypePrefSelect);
         aiVisionSection.appendChild(makeFieldLabel('Base URL（内网 OpenAI 兼容接口）'));
         aiVisionSection.appendChild(baseUrlInput);
         aiVisionSection.appendChild(makeFieldLabel('模型名（默认 deepseek-v4.1-flash）'));
@@ -4341,7 +4765,7 @@
         aiVisionSection.appendChild(apiKeyRow);
         aiVisionSection.appendChild(makeFieldLabel('勘察报告识别关键词（逗号分隔）'));
         aiVisionSection.appendChild(keywordsInput);
-        aiVisionSection.appendChild(makeFieldLabel('目标盖章栏位提示'));
+        aiVisionSection.appendChild(makeFieldLabel('补充栏位说明（可选）'));
         aiVisionSection.appendChild(stampHintInput);
         aiVisionSection.appendChild(makeFieldLabel('最低置信度阈值'));
         aiVisionSection.appendChild(minConfRow);
@@ -4535,7 +4959,7 @@
                 `查询间隔：${getQueryIntervalSeconds()} 秒`,
                 `文件加载超时：${getNextFileTimeoutMinutes()} 分钟`,
                 `批次已提交标记：${hasSubmittedBatchOnce() ? '是' : '否'}`,
-                `勘察AI视觉模型：${aiCfg.model}（状态：${getCapabilityStatusDisplay(aiCap).label}，地址已配置：${aiCfg.baseUrl ? '是' : '否'}，Key已配置：${aiCfg.apiKey ? '是' : '否'}）`,
+                `勘察AI视觉模型：${aiCfg.model}（角色：${aiCfg.signingRole}，状态：${getCapabilityStatusDisplay(aiCap).label}，地址已配置：${aiCfg.baseUrl ? '是' : '否'}，Key已配置：${aiCfg.apiKey ? '是' : '否'}）`,
                 `本地签章台账：累计 ${ledgerStats.total} 条（AI成功 ${ledgerStats.aiSuccess} / 锚点 ${ledgerStats.anchorFallback} / 手动 ${ledgerStats.manualCount}）`,
                 '',
                 '最近日志：',

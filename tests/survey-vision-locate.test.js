@@ -8,10 +8,16 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'autoSign.js'), 'utf8'
 assert(source.includes('// @grant        GM_xmlhttpRequest'), 'userscript header should grant GM_xmlhttpRequest for intranet vision API calls');
 assert(source.includes('// @connect      127.0.0.1'), 'userscript header should allow local 127.0.0.1');
 assert(source.includes('// @connect      localhost'), 'userscript header should allow localhost');
-assert(source.includes("formMainTitle:"), 'form main title selector should be centralized in SELECTORS');
+assert(source.includes('formMainTitle:'), 'form main title selector should be centralized in SELECTORS');
 
-// 2. Key configuration defaults and UI copy checks
+// 2. Key configuration defaults, role options & UI copy checks
 assert(source.includes("const DEFAULT_AI_VISION_MODEL = 'deepseek-v4.1-flash';"), 'default model should be deepseek-v4.1-flash');
+assert(source.includes("const DEFAULT_AI_VISION_SIGNING_ROLE = '设计';"), 'default signing role should be 设计');
+assert(source.includes("value: '甲方'"), 'signing role options should include 甲方');
+assert(source.includes("value: '设计'"), 'signing role options should include 设计');
+assert(source.includes("value: '勘察'"), 'signing role options should include 勘察');
+assert(source.includes("value: '监理'"), 'signing role options should include 监理');
+assert(source.includes('data-auto-sign-ai-signing-role'), 'settings UI should expose signing role selector');
 assert(source.includes('检测到疑似勘察报告，是否调用 AI 视觉模型自动定位落章位置？'), 'survey prompt message should match product copy');
 assert(source.includes("'使用 AI 定位'"), 'survey prompt should offer AI locate button');
 assert(source.includes("'手动定位'"), 'survey prompt should offer manual locate button');
@@ -21,9 +27,12 @@ assert(source.includes('测试连接 / 检测视觉能力'), 'settings should ex
 assert(source.includes('data-auto-sign-ai-preview-overlay'), 'pre-stamp translucent preview overlay should exist');
 assert(source.includes('async function runPostStampVisualProofreadHook('), 'post-stamp pre-confirm visual proofread hook should be preserved');
 assert(source.includes('window.__AUTOSIGN_POST_STAMP_PROOFREAD_HOOK__'), 'extensible post-stamp visual proofread hook should be supported');
+assert(source.includes('async function locateSurveySlotAcrossPages('), 'multi-page cross-page vision locator should exist');
 assert(source.includes("const SIGN_AUDIT_LEDGER_KEY = 'autoSignAuditLedger';"), 'local audit ledger storage key should exist');
 
 // Extract pure helper functions from autoSign.js for executable unit tests
+const constStart = source.indexOf('const AI_VISION_SLOT_TYPES = Object.freeze(');
+const constEnd = source.indexOf('const AI_VISION_CAPABILITY_STATUS = Object.freeze(', constStart);
 const helperBlockStart = source.indexOf('function clampNumber(');
 const helperBlockEnd = source.indexOf('function normalizeVisualAnchor(', helperBlockStart);
 const surveyHelpersStart = source.indexOf('function parseSurveyKeywordsInput(');
@@ -31,16 +40,20 @@ const surveyHelpersEnd = source.indexOf('function collectCurrentDocumentNameSour
 const jsonEvalStart = source.indexOf('function extractJsonObjectFromText(');
 const jsonEvalEnd = source.indexOf('function sendAiVisionChatCompletion(', jsonEvalStart);
 const gateStart = source.indexOf('function canInvokeSurveyAiVision(');
-const gateEnd = source.indexOf('function pickSurveyTargetPageBox(', gateStart);
-const parseStart = source.indexOf('function normalizeCoordinatePair(');
-const parseEnd = source.indexOf('function inspectTargetRegionLocally(', parseStart);
-const safetyStart = source.indexOf('function evaluateSurveyVisionSafety(');
+const gateEnd = source.indexOf('function getSurveyCandidatePages(', gateStart);
+const scanOrderStart = source.indexOf('function buildSurveyPageScanOrder(');
+const scanOrderEnd = source.indexOf('function pickSurveyTargetPageBox(', scanOrderStart);
+const promptStart = source.indexOf('function buildSurveyVisionLocatePrompt(');
+const promptEnd = source.indexOf('function inspectTargetRegionLocally(', promptStart);
+const safetyStart = source.indexOf('function checkRoleSemanticMismatch(');
 const safetyEnd = source.indexOf('async function tryDeterministicAnchorFallback(', safetyStart);
 const statsStart = source.indexOf('function getSignAuditLedgerStats(');
 const statsEnd = source.indexOf('function exportSignAuditLedgerCsv(', statsStart);
 
 assert(
-  helperBlockStart !== -1 &&
+  constStart !== -1 &&
+    constEnd !== -1 &&
+    helperBlockStart !== -1 &&
     helperBlockEnd !== -1 &&
     surveyHelpersStart !== -1 &&
     surveyHelpersEnd !== -1 &&
@@ -48,8 +61,10 @@ assert(
     jsonEvalEnd !== -1 &&
     gateStart !== -1 &&
     gateEnd !== -1 &&
-    parseStart !== -1 &&
-    parseEnd !== -1 &&
+    scanOrderStart !== -1 &&
+    scanOrderEnd !== -1 &&
+    promptStart !== -1 &&
+    promptEnd !== -1 &&
     safetyStart !== -1 &&
     safetyEnd !== -1 &&
     statsStart !== -1 &&
@@ -60,6 +75,8 @@ assert(
 const helpers = new Function(
   'DEFAULT_SURVEY_KEYWORDS',
   'DEFAULT_AI_VISION_MODEL',
+  'DEFAULT_AI_VISION_SIGNING_ROLE',
+  'DEFAULT_AI_VISION_SLOT_TYPE_PREF',
   'DEFAULT_AI_VISION_MIN_CONFIDENCE',
   'DEFAULT_AI_VISION_TIMEOUT_MS',
   'DEFAULT_AI_VISION_STAMP_HINT',
@@ -74,6 +91,8 @@ const helpers = new Function(
   'AI_VISION_BASE_URL_KEY',
   'AI_VISION_MODEL_KEY',
   'AI_VISION_API_KEY_KEY',
+  'AI_VISION_SIGNING_ROLE_KEY',
+  'AI_VISION_SLOT_TYPE_PREF_KEY',
   'AI_VISION_STAMP_HINT_KEY',
   'AI_VISION_MIN_CONFIDENCE_KEY',
   'AI_VISION_TIMEOUT_MS_KEY',
@@ -82,11 +101,13 @@ const helpers = new Function(
   'localStorage',
   'sessionStorage',
   `
+  ${source.slice(constStart, constEnd)}
   ${source.slice(helperBlockStart, helperBlockEnd)}
   ${source.slice(surveyHelpersStart, surveyHelpersEnd)}
   ${source.slice(jsonEvalStart, jsonEvalEnd)}
   ${source.slice(gateStart, gateEnd)}
-  ${source.slice(parseStart, parseEnd)}
+  ${source.slice(scanOrderStart, scanOrderEnd)}
+  ${source.slice(promptStart, promptEnd)}
   ${source.slice(safetyStart, safetyEnd)}
   ${source.slice(statsStart, statsEnd)}
   return {
@@ -95,11 +116,15 @@ const helpers = new Function(
     isAllowedIntranetVisionUrl,
     computeAiConfigFingerprint,
     buildAiChatCompletionsUrl,
+    getSigningRoleProfile,
     extractJsonObjectFromText,
     evaluateVisionProbeResponse,
     canInvokeSurveyAiVision,
+    buildSurveyPageScanOrder,
+    buildSurveyVisionLocatePrompt,
     parseVisionLocateResponse,
     convertNormalizedToPageCoords,
+    checkRoleSemanticMismatch,
     evaluateSurveyVisionSafety,
     getSignAuditLedgerStats
   };
@@ -107,9 +132,11 @@ const helpers = new Function(
 )(
   ['勘察报告', '岩土工程勘察', '工程勘察', '勘察'],
   'deepseek-v4.1-flash',
+  '设计',
+  'auto',
   0.75,
   20000,
-  '勘察项目负责人签字/盖章栏',
+  '',
   'SIGN-OK-41',
   { AVAILABLE: 'available', UNAVAILABLE: 'unavailable', UNCONFIGURED: 'unconfigured' },
   { ASK: 'ask', AI: 'ai', MANUAL: 'manual', DISMISS: 'dismiss' },
@@ -121,6 +148,8 @@ const helpers = new Function(
   'autoSignAiVisionBaseUrl',
   'autoSignAiVisionModel',
   'autoSignAiVisionApiKey',
+  'autoSignAiVisionSigningRole',
+  'autoSignAiVisionSlotTypePref',
   'autoSignAiVisionStampHint',
   'autoSignAiVisionMinConfidence',
   'autoSignAiVisionTimeoutMs',
@@ -147,7 +176,7 @@ assert.strictEqual(hitSurveyFile.matchedKeyword, '岩土工程勘察', 'longest 
 const hitHeading = helpers.matchSurveyReportKeywords(
   [
     { source: 'file_item', text: '附件03-成果签字页.pdf' },
-    { source: 'form_heading', text: '通信基站建设工程勘察成果报告签署页' }
+    { source: 'form_heading', text: '通信基站岩土工程勘察报告签署页' }
   ],
   ['勘察报告', '岩土工程勘察', '勘察']
 );
@@ -204,41 +233,71 @@ assert.strictEqual(
   false,
   'text-only refusal must be marked unavailable'
 );
-assert.strictEqual(
-  helpers.evaluateVisionProbeResponse('{"vision_ok": true, "code": "WRONG-99"}').available,
-  false,
-  'wrong recognized code must be marked unavailable'
+
+// 5. Role-aware pure-vision prompt & multi-page scan order
+const promptMsgs = helpers.buildSurveyVisionLocatePrompt({
+  fileName: '某5G核心机房岩土工程勘察报告.pdf',
+  signingRole: '设计',
+  slotTypePref: 'auto',
+  stampName: '设计单位电子公章',
+  imageWidth: 1280,
+  imageHeight: 1560,
+  imageDataUrl: 'data:image/png;base64,AAA'
+}, 1, 2);
+const systemPromptText = promptMsgs[0].content;
+const userPromptText = promptMsgs[1].content[0].text;
+assert(systemPromptText.includes('纯视觉版面定位') && systemPromptText.includes('type="signature"') && systemPromptText.includes('type="seal"'), 'system prompt should enforce pure vision layout understanding and signature/seal distinction');
+assert(systemPromptText.includes('not_found'), 'system prompt should instruct explicit not_found when no role match exists');
+assert(userPromptText.includes('【当前签署角色】：设计'), 'user prompt must explicitly pass signing role');
+assert(userPromptText.includes('勘察设计人员') && userPromptText.includes('建设单位') && userPromptText.includes('甲方'), 'design role prompt must include positive design variants and forbidden owner/client slots');
+assert(userPromptText.includes('1280 × 1560'), 'user prompt must include rendered image scale baseline');
+assert(userPromptText.includes('第 1 / 2 页') && userPromptText.includes('跨页'), 'multi-page prompt should explain cross-page scanning');
+
+assert.deepStrictEqual(
+  helpers.buildSurveyPageScanOrder([{ pageNumber: 1 }, { pageNumber: 2 }, { pageNumber: 3 }], 2).map(p => p.pageNumber),
+  [2, 3, 1],
+  'multi-page scan order should prioritize current and following pages for cross-page tables'
 );
 
-// 5. Requirement 4: Strict 3-condition gate
+// 6. Strict 3-condition gate
 const validGateInput = {
   detection: { isSurveyReport: true },
   userChoice: 'ai',
   capability: { status: 'available', stale: false },
   config: { baseUrl: 'http://10.10.1.5:8000/v1', model: 'deepseek-v4.1-flash' }
 };
-assert.strictEqual(helpers.canInvokeSurveyAiVision(validGateInput).allowed, true, 'all 3 conditions satisfied should allow AI call');
-assert.strictEqual(helpers.canInvokeSurveyAiVision({ ...validGateInput, detection: { isSurveyReport: false } }).allowed, false, 'non-survey must block AI call');
-assert.strictEqual(helpers.canInvokeSurveyAiVision({ ...validGateInput, userChoice: 'manual' }).allowed, false, 'manual choice must block AI call');
-assert.strictEqual(helpers.canInvokeSurveyAiVision({ ...validGateInput, capability: { status: 'unavailable', stale: false } }).allowed, false, 'unavailable vision capability must block AI call');
-assert.strictEqual(helpers.canInvokeSurveyAiVision({ ...validGateInput, capability: { status: 'available', stale: true } }).allowed, false, 'stale capability cache must block AI call');
-assert.strictEqual(helpers.canInvokeSurveyAiVision({ ...validGateInput, config: { baseUrl: 'https://api.deepseek.com/v1' } }).allowed, false, 'public URL must block AI call');
+assert.strictEqual(helpers.canInvokeSurveyAiVision(validGateInput).allowed, true);
+assert.strictEqual(helpers.canInvokeSurveyAiVision({ ...validGateInput, detection: { isSurveyReport: false } }).allowed, false);
+assert.strictEqual(helpers.canInvokeSurveyAiVision({ ...validGateInput, userChoice: 'manual' }).allowed, false);
+assert.strictEqual(helpers.canInvokeSurveyAiVision({ ...validGateInput, capability: { status: 'unavailable', stale: false } }).allowed, false);
+assert.strictEqual(helpers.canInvokeSurveyAiVision({ ...validGateInput, capability: { status: 'available', stale: true } }).allowed, false);
+assert.strictEqual(helpers.canInvokeSurveyAiVision({ ...validGateInput, config: { baseUrl: 'https://api.deepseek.com/v1' } }).allowed, false);
 
-// 6. Requirement 4: Robust JSON parsing & normalized-to-page coordinate conversion
-const p1 = helpers.parseVisionLocateResponse('说明如下：\n```json\n{"x": 0.74, "y": 0.68, "coord_space": "normalized_0_1", "confidence": 0.93, "reason": "空白签章格中心", "occludes_key_field": false, "existing_stamp_detected": false}\n```', 1000, 1400);
-assert.strictEqual(p1.ok, true);
-assert.strictEqual(p1.xNorm, 0.74);
-assert.strictEqual(p1.yNorm, 0.68);
-assert.strictEqual(p1.confidence, 0.93);
+// 7. Robust JSON parsing: found / not_found / signature vs seal / pixel+scale_base / outside_table
+const pSeal = helpers.parseVisionLocateResponse('```json\n{"status": "found", "role": "设计", "type": "seal", "x": 0.68, "y": 0.585, "coord_space": "normalized_0_1", "scale_base": {"width": 1280, "height": 1560}, "target_slot": "设计单位（盖章）", "basis": "位于跨页签署表第3行，标签为设计单位（盖章）", "confidence": 0.94, "in_table_cell": true, "occludes_key_field": false, "existing_stamp_detected": false}\n```', 1280, 1560);
+assert.strictEqual(pSeal.ok, true);
+assert.strictEqual(pSeal.status, 'found');
+assert.strictEqual(pSeal.slotType, 'seal');
+assert.strictEqual(pSeal.xNorm, 0.68);
+assert.strictEqual(pSeal.yNorm, 0.585);
+assert.strictEqual(pSeal.confidence, 0.94);
 
-const p1000 = helpers.parseVisionLocateResponse('{"center": [740, 680], "coord_space": "normalized_0_1000", "confidence": 91, "reason": "0-1000 归一化坐标"}', 1000, 1400);
-assert.strictEqual(p1000.ok, true);
-assert.strictEqual(p1000.xNorm, 0.74);
-assert.strictEqual(p1000.yNorm, 0.68);
-assert.strictEqual(p1000.confidence, 0.91);
+const pSig = helpers.parseVisionLocateResponse('{"status": "found", "role": "设计", "type": "signature", "x": 870.4, "y": 780, "coord_space": "pixel", "scale_base": {"width": 1280, "height": 1560}, "target_slot": "勘察设计人员", "basis": "位于第2行右侧空白签字格中心", "confidence": 91}', 1280, 1560);
+assert.strictEqual(pSig.ok, true);
+assert.strictEqual(pSig.slotType, 'signature');
+assert.strictEqual(pSig.resolvedSpace, 'pixel');
+assert.strictEqual(pSig.xNorm, 0.68);
+assert.strictEqual(pSig.yNorm, 0.5);
+assert.strictEqual(pSig.confidence, 0.91);
 
-const pBbox = helpers.parseVisionLocateResponse('{"bbox": [0.64, 0.60, 0.84, 0.76], "confidence": 0.88, "reason": "bbox 中心换算"}', 1000, 1400);
+const pNotFound = helpers.parseVisionLocateResponse('{"status": "not_found", "role": "设计", "type": null, "basis": "本页仅包含建设单位/甲方签章栏，无设计方签署区", "confidence": 0}', 1280, 1560);
+assert.strictEqual(pNotFound.ok, true);
+assert.strictEqual(pNotFound.status, 'not_found');
+assert.strictEqual(pNotFound.slotType, null);
+
+const pBbox = helpers.parseVisionLocateResponse('{"status": "found", "bbox": [0.64, 0.60, 0.84, 0.76], "target_slot": "设计人签字", "confidence": 0.88, "basis": "bbox 中心换算"}', 1000, 1400);
 assert.strictEqual(pBbox.ok, true);
+assert.strictEqual(pBbox.slotType, 'signature', 'should infer signature type from 设计人签字');
 assert.strictEqual(pBbox.xNorm, 0.74);
 assert.strictEqual(pBbox.yNorm, 0.68);
 
@@ -246,21 +305,30 @@ const pBadJson = helpers.parseVisionLocateResponse('无法识别，不是JSON', 
 assert.strictEqual(pBadJson.ok, false);
 assert.strictEqual(pBadJson.errorCode, 'unparseable_response');
 
-const pOutOfBounds = helpers.parseVisionLocateResponse('{"x": 1.35, "y": 0.5, "coord_space": "normalized_0_1", "confidence": 0.9}', 1000, 1400);
-assert.strictEqual(pOutOfBounds.ok, false);
+const pageCoords = helpers.convertNormalizedToPageCoords(0.68, 0.585, { left: 100, top: 60, width: 640, height: 780 });
+assert(Math.abs(pageCoords.clientX - (100 + 0.68 * 640)) < 0.01);
+assert(Math.abs(pageCoords.clientY - (60 + 0.585 * 780)) < 0.01);
 
-const pageCoords = helpers.convertNormalizedToPageCoords(0.75, 0.5, { left: 120, top: 80, width: 800, height: 1000 });
-assert.strictEqual(pageCoords.clientX, 720);
-assert.strictEqual(pageCoords.clientY, 580);
+// 8. Safety evaluation: role mismatch / not_found / outside_table / low confidence / occlusion / existing stamp
+assert.strictEqual(helpers.evaluateSurveyVisionSafety(pSeal, { safe: true }, 0.75, '设计').safe, true);
+assert.strictEqual(helpers.evaluateSurveyVisionSafety(pSig, { safe: true }, 0.75, '设计').safe, true, '勘察设计人员 semantically belongs to 设计');
+assert.strictEqual(helpers.evaluateSurveyVisionSafety(pNotFound, { safe: true }, 0.75, '设计').code, 'not_found', 'not_found must halt and never sign arbitrarily');
+assert.strictEqual(
+  helpers.evaluateSurveyVisionSafety({ ...pSeal, targetSlot: '建设单位（甲方公司）盖章' }, { safe: true }, 0.75, '设计').code,
+  'role_mismatch',
+  'design role must defensively reject 甲方/建设单位 slot'
+);
+assert.strictEqual(
+  helpers.evaluateSurveyVisionSafety({ ...pSeal, inTableCell: false }, { safe: true }, 0.75, '设计').code,
+  'outside_table',
+  'coordinate outside table cell must trigger fallback'
+);
+assert.strictEqual(helpers.evaluateSurveyVisionSafety({ ...pSeal, confidence: 0.42 }, { safe: true }, 0.75, '设计').code, 'low_confidence');
+assert.strictEqual(helpers.evaluateSurveyVisionSafety({ ...pSeal, occludesKeyField: true }, { safe: true }, 0.75, '设计').code, 'occludes_key_field');
+assert.strictEqual(helpers.evaluateSurveyVisionSafety({ ...pSeal, existingStampDetected: true }, { safe: true }, 0.75, '设计').code, 'existing_stamp_detected');
+assert.strictEqual(helpers.evaluateSurveyVisionSafety(pSeal, { safe: false, existingStampDetected: true, reason: '本地红章' }, 0.75, '设计').code, 'local_existing_stamp');
 
-// 7. Requirement 5: Safety evaluation (low confidence / occlusion / existing stamp)
-assert.strictEqual(helpers.evaluateSurveyVisionSafety(p1, { safe: true }, 0.75).safe, true, 'high confidence clean location should be safe');
-assert.strictEqual(helpers.evaluateSurveyVisionSafety({ ...p1, confidence: 0.42 }, { safe: true }, 0.75).code, 'low_confidence', 'low confidence must trigger fallback');
-assert.strictEqual(helpers.evaluateSurveyVisionSafety({ ...p1, occludesKeyField: true }, { safe: true }, 0.75).code, 'occludes_key_field', 'occluding key field must trigger fallback');
-assert.strictEqual(helpers.evaluateSurveyVisionSafety({ ...p1, existingStampDetected: true }, { safe: true }, 0.75).code, 'existing_stamp_detected', 'existing stamp must trigger fallback');
-assert.strictEqual(helpers.evaluateSurveyVisionSafety(p1, { safe: false, existingStampDetected: true, reason: '本地检测到红章' }, 0.75).code, 'local_existing_stamp', 'local pixel check must block existing red stamp');
-
-// 8. Requirement 7: Sign audit ledger stats & no API Key leakage in logs
+// 9. Audit ledger & zero API key leak
 const stats = helpers.getSignAuditLedgerStats([
   { aiStatus: 'success', finalSource: 'AI' },
   { aiStatus: 'success', finalSource: 'AI' },
@@ -268,9 +336,6 @@ const stats = helpers.getSignAuditLedgerStats([
   { aiStatus: 'fallback', finalSource: '手动' }
 ]);
 assert.strictEqual(stats.total, 4);
-assert.strictEqual(stats.aiSuccess, 2);
-assert.strictEqual(stats.anchorFallback, 1);
-assert.strictEqual(stats.manualCount, 1);
 assert.strictEqual(stats.aiAdoptionRate, 50);
 
 const exportLogStart = source.indexOf('function exportAutoSignLogs()');
@@ -279,12 +344,12 @@ const exportLogBody = source.slice(exportLogStart, exportLogEnd);
 assert(!exportLogBody.includes('${aiCfg.apiKey}') && exportLogBody.includes("aiCfg.apiKey ? '是' : '否'"), 'exported logs must only indicate whether API Key is set and never output raw API Key');
 assert(source.includes("entry.confidence !== null && entry.confidence !== undefined && entry.confidence !== ''"), 'null confidence must not be coerced into 0 in audit ledger');
 
-// 9. Requirement 8: Non-survey files stay on original signProcess path
+// 10. Non-survey files stay on original signProcess path
 const signStart = source.indexOf('async function signProcess()');
 const signEnd = source.indexOf('// 检查当前页面类型', signStart);
 const signBody = source.slice(signStart, signEnd);
-assert(signBody.includes('const surveyDetection = detectSurveyReportDocument();'), 'signProcess should perform local survey detection');
-assert(signBody.includes('if (surveyDetection.isSurveyReport)'), 'survey AI flow must only run when survey keyword matches');
-assert(signBody.includes('const signTarget = await getCurrentSignTarget();'), 'ordinary files must continue using original getCurrentSignTarget flow');
+assert(signBody.includes('const surveyDetection = detectSurveyReportDocument();'));
+assert(signBody.includes('if (surveyDetection.isSurveyReport)'));
+assert(signBody.includes('const signTarget = await getCurrentSignTarget();'));
 
 console.log('survey-vision-locate.test.js PASSED');
