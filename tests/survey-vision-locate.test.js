@@ -210,8 +210,10 @@ for (const okUrl of [
   'http://10.128.8.20:8000/v1',
   'http://172.16.20.5:8000/v1',
   'http://192.168.1.99:8000/v1',
-  'https://v41.hq.cmcc/v1',
-  'https://ai.chinamobile.com/v1'
+  'http://[::1]:8000/v1',
+  'https://[fd12:3456::1]:8000/v1',
+  'http://[fe80::1]:8000/v1',
+  'HTTP://LOCALHOST:8000/v1'
 ]) {
   assert.strictEqual(helpers.isAllowedIntranetVisionUrl(okUrl).allowed, true, `intranet URL should be allowed: ${okUrl}`);
 }
@@ -221,7 +223,24 @@ for (const badUrl of [
   'https://api.deepseek.com/v1',
   'https://dashscope.aliyuncs.com/compatible-mode/v1',
   'https://generativelanguage.googleapis.com/v1beta',
-  'https://public-proxy.example.org/v1'
+  'https://public-proxy.example.org/v1',
+  'https://ai.chinamobile.com/v1',
+  'https://v41.hq.cmcc/v1',
+  'https://model.internal/v1',
+  'http://model/v1',
+  'http://[2606:4700:4700::1111]/v1',
+  'http://[::ffff:8.8.8.8]/v1',
+  'http://0.0.0.0/v1',
+  'http://100.64.0.1/v1',
+  'http://169.254.169.254/v1',
+  'http://localhost.evil.example/v1',
+  'https://ai.chinamobile.com.evil.example/v1',
+  'http://127.0.0.1@public.example/v1',
+  'http://user:password@127.0.0.1/v1',
+  'http://127.0.0.1:65536/v1',
+  'http://127.0.0.1/v1?token=example',
+  'http://127.0.0.1/v1#fragment',
+  'http://[febf::1].example/v1'
 ]) {
   assert.strictEqual(helpers.isAllowedIntranetVisionUrl(badUrl).allowed, false, `public URL must be blocked: ${badUrl}`);
 }
@@ -272,6 +291,11 @@ assert.deepStrictEqual(
   [2, 3, 1],
   'multi-page scan order should prioritize current and following pages for cross-page tables'
 );
+assert.deepStrictEqual(
+  helpers.buildSurveyPageScanOrder([{ pageNumber: 1 }, { pageNumber: 3 }, { pageNumber: 5 }], 3).map(p => p.pageNumber),
+  [3, 5, 1],
+  'canvas pages with unloaded gaps must not be omitted'
+);
 
 // 6. Strict 3-condition gate
 const validGateInput = {
@@ -296,7 +320,7 @@ assert.strictEqual(pSeal.xNorm, 0.68);
 assert.strictEqual(pSeal.yNorm, 0.585);
 assert.strictEqual(pSeal.confidence, 0.94);
 
-const pSig = helpers.parseVisionLocateResponse('{"status": "found", "role": "设计", "type": "signature", "x": 870.4, "y": 780, "coord_space": "pixel", "scale_base": {"width": 1280, "height": 1560}, "target_slot": "勘察设计人员", "basis": "位于第2行右侧空白签字格中心", "confidence": 91}', 1280, 1560);
+const pSig = helpers.parseVisionLocateResponse('{"status": "found", "role": "设计", "type": "signature", "x": 870.4, "y": 780, "coord_space": "pixel", "scale_base": {"width": 1280, "height": 1560}, "target_slot": "勘察设计人员", "basis": "位于第2行右侧空白签字格中心", "confidence": 91, "in_table_cell": true}', 1280, 1560);
 assert.strictEqual(pSig.ok, true);
 assert.strictEqual(pSig.slotType, 'signature');
 assert.strictEqual(pSig.resolvedSpace, 'pixel');
@@ -341,6 +365,16 @@ assert.strictEqual(helpers.evaluateSurveyVisionSafety({ ...pSeal, confidence: 0.
 assert.strictEqual(helpers.evaluateSurveyVisionSafety({ ...pSeal, occludesKeyField: true }, { safe: true }, 0.75, '设计').code, 'occludes_key_field');
 assert.strictEqual(helpers.evaluateSurveyVisionSafety({ ...pSeal, existingStampDetected: true }, { safe: true }, 0.75, '设计').code, 'existing_stamp_detected');
 assert.strictEqual(helpers.evaluateSurveyVisionSafety(pSeal, { safe: false, existingStampDetected: true, reason: '本地红章' }, 0.75, '设计').code, 'local_existing_stamp');
+for (const targetSlot of ['设计单位 / 建设单位盖章', '勘察单位盖章', '', '负责人']) {
+  assert.strictEqual(helpers.evaluateSurveyVisionSafety({ ...pSeal, targetSlot }, { safe: true }, 0.75, '设计').code, 'role_mismatch');
+}
+assert.strictEqual(helpers.evaluateSurveyVisionSafety({ ...pSeal, role: '甲方' }, { safe: true }, 0.75, '设计').code, 'role_mismatch');
+assert.strictEqual(helpers.evaluateSurveyVisionSafety(pSig, { safe: true }, 0.75, '设计', 'seal').code, 'slot_type_mismatch');
+assert.strictEqual(helpers.evaluateSurveyVisionSafety(pSeal, { safe: false, unavailable: true, reason: '画布不可读' }, 0.75, '设计').code, 'local_check_unavailable');
+assert.strictEqual(helpers.checkRoleSemanticMismatch('勘察', '勘察设计人员').mismatched, false);
+assert.strictEqual(helpers.checkRoleSemanticMismatch('勘察', '勘察设计人员 / 设计单位').mismatched, true);
+assert.strictEqual(helpers.parseVisionLocateResponse({ ...JSON.parse('{"x": 0.5, "y": 0.5, "target_slot": "设计单位盖章"}'), confidence: 101 }).ok, false);
+assert.strictEqual(helpers.parseVisionLocateResponse({ x: 0.5, y: 0.5, target_slot: '设计单位盖章', confidence: 0.9 }).inTableCell, false);
 
 // 9. Audit ledger & zero API key leak
 const stats = helpers.getSignAuditLedgerStats([
