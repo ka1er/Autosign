@@ -1,5 +1,7 @@
 # PMS 系统自动签章助手
 
+> **当前稳定版**：`v1.1.10`（Release `Latest`）｜**当前测试版**：`v1.2.0-beta.1`（Release `Pre-release`）｜**版本规则**：见 [RELEASING.md](./RELEASING.md)
+
 这是一个用于 PMS 电子签章流程的 Tampermonkey 用户脚本，主要帮助用户自动完成待办进入、批量签章、文件切换、签章确认等重复操作。
 
 ![Autosign v1.1.9 使用说明](https://github.com/ka1er/Autosign/releases/download/v1.1.9/autosign-v1.1.9-guide.png)
