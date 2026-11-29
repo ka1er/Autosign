@@ -1,7 +1,7 @@
 ﻿// ==UserScript==
 // @name         PMS系统自动签章助手
 // @namespace    http://tampermonkey.net/
-// @version      1.1.9
+// @version      1.1.10
 // @updateURL    https://raw.githubusercontent.com/ka1er/Autosign/main/autoSign.js
 // @downloadURL  https://raw.githubusercontent.com/ka1er/Autosign/main/autoSign.js
 // @description  PMS系统签章自动化助手 - 支持签字位置设置和优化的签名流程
@@ -24,6 +24,9 @@
     const MANUAL_STOP_KEY = 'autoSignManualStopped';
     const BATCH_SUBMITTED_KEY = 'autoSignBatchSubmittedOnce';
     const AUTO_SIGN_LOG_KEY = 'autoSignRecentLogs';
+    const SIGN_PLACEMENT_MODE_KEY = 'autoSignPlacementMode';
+    const SIGN_POSITION_TEMPLATES_KEY = 'autoSignPositionTemplates';
+    const ACTIVE_SIGN_TEMPLATE_KEY = 'autoSignActivePositionTemplate';
     const LOCAL_SIGNED_FILE_ATTR = 'data-auto-sign-locally-signed';
     const ENTRY_FLOW_READY_TIMEOUT = 120000;
     const AUTO_SIGN_STATES = Object.freeze({
@@ -53,6 +56,9 @@
         pendingStatus: '.status-box.status-pending',
         fileTitle: '.tem-title',
         signatureCanvas: 'canvas.canvasstyle',
+        signatureCanvasBox: '.canvasbox',
+        signaturePage: '.cans',
+        signatureOverlay: '.myDragArea',
         signatureModule: 'div.carousel-i-New',
         primaryButton: 'button.el-button--primary',
         messageBox: '.el-message-box',
@@ -71,6 +77,17 @@
     ];
     const RANDOM_SIGN_POSITION_MODES = SIGN_POSITION_OPTIONS.map(option => option.value);
     const RANDOM_SIGN_POSITION_OPTION = { value: 'random', label: '随机' };
+    const SIGN_PLACEMENT_MODES = Object.freeze({
+        FIXED: 'fixed',
+        TEMPLATE: 'template'
+    });
+    const VISUAL_ANCHOR_FEATURE_COLUMNS = 24;
+    const VISUAL_ANCHOR_FEATURE_ROWS = 16;
+    const VISUAL_ANCHOR_THUMBNAIL_WIDTH = 320;
+    const VISUAL_ANCHOR_SCAN_STEP = 4;
+    const VISUAL_ANCHOR_MAX_SCORE = 0.16;
+    const VISUAL_ANCHOR_MIN_SCORE_GAP = 0.018;
+    let positionTemplateLearningState = null;
 
     function getControlToolbar() {
         let toolbar = document.querySelector('div[data-auto-sign-toolbar]');
@@ -131,6 +148,10 @@
                 addAutoSignEvent('manual_stop_click', { running: currentRunning }, 'warn');
                 stopProcess(true); // 传入true表示手动停止
             } else {
+                if (positionTemplateLearningState) {
+                    setStatus('请先保存位置或取消学习，再开始运行', 'error');
+                    return;
+                }
                 console.log('启动脚本运行');
                 addAutoSignEvent('manual_start_click', { running: currentRunning }, 'info');
                 manualStopped = false; // 重置手动停止标记
@@ -156,10 +177,9 @@
             statusBadge.style.borderRadius = '999px';
             statusBadge.style.fontSize = '12px';
             statusBadge.style.fontWeight = '600';
-            statusBadge.style.whiteSpace = 'nowrap';
-            statusBadge.style.maxWidth = '280px';
-            statusBadge.style.overflow = 'hidden';
-            statusBadge.style.textOverflow = 'ellipsis';
+            statusBadge.style.whiteSpace = 'normal';
+            statusBadge.style.maxWidth = 'min(460px, calc(100vw - 220px))';
+            statusBadge.style.lineHeight = '1.4';
             const statusDot = document.createElement('span');
             statusDot.setAttribute('data-auto-sign-status-dot', 'true');
             statusDot.style.width = '7px';
@@ -168,8 +188,7 @@
             statusDot.style.flex = '0 0 auto';
             const statusText = document.createElement('span');
             statusText.setAttribute('data-auto-sign-status-text', 'true');
-            statusText.style.overflow = 'hidden';
-            statusText.style.textOverflow = 'ellipsis';
+            statusText.style.overflowWrap = 'anywhere';
             statusText.innerText = '就绪';
             statusBadge.appendChild(statusDot);
             statusBadge.appendChild(statusText);
@@ -201,6 +220,567 @@
         }
         try { GM_setValue && GM_setValue(SIGN_POSITION_KEY, mode); } catch (e) {}
         localStorage.setItem(SIGN_POSITION_KEY, mode);
+    }
+
+    function getSignPlacementMode() {
+        let mode = localStorage.getItem(SIGN_PLACEMENT_MODE_KEY);
+        try {
+            mode = (GM_getValue && GM_getValue(SIGN_PLACEMENT_MODE_KEY)) || mode;
+        } catch (e) {}
+        return Object.values(SIGN_PLACEMENT_MODES).includes(mode) ? mode : SIGN_PLACEMENT_MODES.FIXED;
+    }
+
+    function setSignPlacementMode(mode) {
+        const normalized = Object.values(SIGN_PLACEMENT_MODES).includes(mode) ? mode : SIGN_PLACEMENT_MODES.FIXED;
+        try { GM_setValue && GM_setValue(SIGN_PLACEMENT_MODE_KEY, normalized); } catch (e) {}
+        localStorage.setItem(SIGN_PLACEMENT_MODE_KEY, normalized);
+        return normalized;
+    }
+
+    function clampNumber(value, min, max) {
+        return Math.min(Math.max(Number(value), min), max);
+    }
+
+    function calculateVisualAnchorRect(xRatio, yRatio) {
+        const width = 0.24;
+        const height = 0.18;
+        const x = clampNumber(Number(xRatio) - width - 0.015, 0, 1 - width);
+        const y = clampNumber(Number(yRatio) - height / 2, 0, 1 - height);
+        return {
+            x,
+            y,
+            width,
+            height,
+            targetOffsetX: Number(xRatio) - x,
+            targetOffsetY: Number(yRatio) - y
+        };
+    }
+
+    function normalizeVisualAnchor(visualAnchor) {
+        if (!visualAnchor || typeof visualAnchor !== 'object') return null;
+        const featureColumns = Math.round(Number(visualAnchor.featureColumns));
+        const featureRows = Math.round(Number(visualAnchor.featureRows));
+        const feature = Array.isArray(visualAnchor.feature) ? visualAnchor.feature : [];
+        const rect = visualAnchor.rect || {};
+        const numbers = [rect.x, rect.y, rect.width, rect.height, rect.targetOffsetX, rect.targetOffsetY].map(Number);
+        if (
+            featureColumns !== VISUAL_ANCHOR_FEATURE_COLUMNS ||
+            featureRows !== VISUAL_ANCHOR_FEATURE_ROWS ||
+            feature.length !== featureColumns * featureRows ||
+            numbers.some(value => !Number.isFinite(value))
+        ) return null;
+        const [x, y, width, height, targetOffsetX, targetOffsetY] = numbers;
+        if (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > 1 || y + height > 1) return null;
+        if (targetOffsetX < 0 || targetOffsetY < 0 || targetOffsetX > 1 || targetOffsetY > 1) return null;
+        const normalizedFeature = feature.map(value => Math.round(clampNumber(value, 0, 255)));
+        const inkAverage = normalizedFeature.reduce((sum, value) => sum + value, 0) / normalizedFeature.length;
+        if (inkAverage < 6) return null;
+        return {
+            version: 1,
+            rect: { x, y, width, height, targetOffsetX, targetOffsetY },
+            featureColumns,
+            featureRows,
+            feature: normalizedFeature
+        };
+    }
+
+    function normalizePositionTemplate(template) {
+        if (!template || typeof template !== 'object') return null;
+        const xRatio = Number(template.xRatio);
+        const yRatio = Number(template.yRatio);
+        const pageAspectRatio = Number(template.pageAspectRatio);
+        const visualAnchor = normalizeVisualAnchor(template.visualAnchor);
+        if (!template.id || !template.name || !Number.isFinite(xRatio) || !Number.isFinite(yRatio) || !visualAnchor) return null;
+        return {
+            id: String(template.id),
+            name: String(template.name).slice(0, 40),
+            xRatio: Math.min(Math.max(xRatio, 0), 1),
+            yRatio: Math.min(Math.max(yRatio, 0), 1),
+            pageAspectRatio: Number.isFinite(pageAspectRatio) && pageAspectRatio > 0 ? pageAspectRatio : null,
+            visualAnchor,
+            createdAt: Number(template.createdAt) || Date.now()
+        };
+    }
+
+    function getSignPositionTemplates() {
+        let raw = null;
+        try { raw = GM_getValue && GM_getValue(SIGN_POSITION_TEMPLATES_KEY); } catch (e) {}
+        if (!Array.isArray(raw)) {
+            try { raw = JSON.parse(localStorage.getItem(SIGN_POSITION_TEMPLATES_KEY) || '[]'); } catch (e) { raw = []; }
+        }
+        return (Array.isArray(raw) ? raw : []).map(normalizePositionTemplate).filter(Boolean);
+    }
+
+    function setSignPositionTemplates(templates) {
+        const normalized = (Array.isArray(templates) ? templates : []).map(normalizePositionTemplate).filter(Boolean);
+        try { GM_setValue && GM_setValue(SIGN_POSITION_TEMPLATES_KEY, normalized); } catch (e) {}
+        localStorage.setItem(SIGN_POSITION_TEMPLATES_KEY, JSON.stringify(normalized));
+        return normalized;
+    }
+
+    function getActiveSignPositionTemplateId() {
+        let id = localStorage.getItem(ACTIVE_SIGN_TEMPLATE_KEY) || '';
+        try { id = (GM_getValue && GM_getValue(ACTIVE_SIGN_TEMPLATE_KEY)) || id; } catch (e) {}
+        return String(id || '');
+    }
+
+    function setActiveSignPositionTemplateId(id) {
+        const value = String(id || '');
+        try { GM_setValue && GM_setValue(ACTIVE_SIGN_TEMPLATE_KEY, value); } catch (e) {}
+        localStorage.setItem(ACTIVE_SIGN_TEMPLATE_KEY, value);
+    }
+
+    function getActiveSignPositionTemplate() {
+        const activeId = getActiveSignPositionTemplateId();
+        return getSignPositionTemplates().find(template => template.id === activeId) || null;
+    }
+
+    function getSignPlacementLabel() {
+        if (getSignPlacementMode() === SIGN_PLACEMENT_MODES.TEMPLATE) {
+            const template = getActiveSignPositionTemplate();
+            return template ? `位置模板：${template.name}` : '位置模板：未选择';
+        }
+        return `固定位置：${getSignPositionLabel(getSignPositionMode())}`;
+    }
+
+    function getSignaturePageBoxes() {
+        return Array.from(document.querySelectorAll(`${SELECTORS.signaturePage} ${SELECTORS.signatureCanvasBox}`))
+            .filter(box => box.querySelector(SELECTORS.signatureCanvas));
+    }
+
+    function getCanvasBoxAspectRatio(canvasBox) {
+        if (!canvasBox) return null;
+        const rect = canvasBox.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 ? rect.width / rect.height : null;
+    }
+
+    function readCanvasThumbnail(canvas, targetWidth = VISUAL_ANCHOR_THUMBNAIL_WIDTH) {
+        if (!canvas || !canvas.width || !canvas.height) return null;
+        const width = Math.max(1, Math.round(targetWidth));
+        const height = Math.max(1, Math.round(width * canvas.height / canvas.width));
+        const thumbnail = document.createElement('canvas');
+        thumbnail.width = width;
+        thumbnail.height = height;
+        const context = thumbnail.getContext('2d', { willReadFrequently: true });
+        if (!context) return null;
+        try {
+            context.drawImage(canvas, 0, 0, width, height);
+            return { width, height, data: context.getImageData(0, 0, width, height).data };
+        } catch (error) {
+            console.warn('读取签章画布缩略图失败', error);
+            return null;
+        }
+    }
+
+    function getThumbnailInkValue(thumbnail, x, y) {
+        const safeX = Math.max(0, Math.min(thumbnail.width - 1, Math.round(x)));
+        const safeY = Math.max(0, Math.min(thumbnail.height - 1, Math.round(y)));
+        const index = (safeY * thumbnail.width + safeX) * 4;
+        const brightness = thumbnail.data[index] * 0.299 + thumbnail.data[index + 1] * 0.587 + thumbnail.data[index + 2] * 0.114;
+        return Math.round(Math.max(0, 245 - brightness) / 245 * 255);
+    }
+
+    function sampleVisualAnchorFeature(thumbnail, x, y, width, height, columns, rows) {
+        if (!thumbnail || width < columns || height < rows) return null;
+        const feature = [];
+        for (let row = 0; row < rows; row += 1) {
+            for (let column = 0; column < columns; column += 1) {
+                feature.push(getThumbnailInkValue(
+                    thumbnail,
+                    x + (column + 0.5) * width / columns,
+                    y + (row + 0.5) * height / rows
+                ));
+            }
+        }
+        return feature;
+    }
+
+    function getVisualAnchorFeatureScore(expected, actual) {
+        if (!Array.isArray(expected) || !Array.isArray(actual) || expected.length !== actual.length || !expected.length) return Infinity;
+        let difference = 0;
+        let weight = 0;
+        for (let index = 0; index < expected.length; index += 1) {
+            const expectedValue = expected[index];
+            const actualValue = actual[index];
+            const cellWeight = 0.2 + Math.max(expectedValue, actualValue) / 255;
+            difference += Math.abs(expectedValue - actualValue) * cellWeight;
+            weight += cellWeight;
+        }
+        return difference / (255 * weight);
+    }
+
+    function getVisualAnchorMatchDecision(bestScore, nextScore) {
+        if (!Number.isFinite(bestScore) || bestScore > VISUAL_ANCHOR_MAX_SCORE) return { matched: false, reason: 'low-score' };
+        if (Number.isFinite(nextScore) && nextScore - bestScore < VISUAL_ANCHOR_MIN_SCORE_GAP) return { matched: false, reason: 'ambiguous' };
+        return { matched: true, reason: 'matched' };
+    }
+
+    function findVisualAnchorMatchesOnThumbnail(thumbnail, visualAnchor) {
+        if (!thumbnail || !visualAnchor) return [];
+        const { rect, featureColumns, featureRows, feature } = visualAnchor;
+        const patchWidth = Math.round(rect.width * thumbnail.width);
+        const patchHeight = Math.round(rect.height * thumbnail.height);
+        if (patchWidth < featureColumns || patchHeight < featureRows) return [];
+        const maxX = thumbnail.width - patchWidth;
+        const maxY = thumbnail.height - patchHeight;
+        const candidates = [];
+        const consider = (x, y) => {
+            const candidate = sampleVisualAnchorFeature(thumbnail, x, y, patchWidth, patchHeight, featureColumns, featureRows);
+            const score = getVisualAnchorFeatureScore(feature, candidate);
+            candidates.push({ x, y, patchWidth, patchHeight, score });
+        };
+
+        for (let y = 0; y <= maxY; y += VISUAL_ANCHOR_SCAN_STEP) {
+            for (let x = 0; x <= maxX; x += VISUAL_ANCHOR_SCAN_STEP) consider(x, y);
+        }
+        if (!candidates.length) return [];
+        candidates.sort((left, right) => left.score - right.score);
+        const best = candidates[0];
+        const refineMinX = Math.max(0, best.x - VISUAL_ANCHOR_SCAN_STEP);
+        const refineMaxX = Math.min(maxX, best.x + VISUAL_ANCHOR_SCAN_STEP);
+        const refineMinY = Math.max(0, best.y - VISUAL_ANCHOR_SCAN_STEP);
+        const refineMaxY = Math.min(maxY, best.y + VISUAL_ANCHOR_SCAN_STEP);
+        for (let y = refineMinY; y <= refineMaxY; y += 1) {
+            for (let x = refineMinX; x <= refineMaxX; x += 1) {
+                if (x === best.x && y === best.y) continue;
+                consider(x, y);
+            }
+        }
+        candidates.sort((left, right) => left.score - right.score);
+        const refinedBest = candidates[0];
+        const runnerUp = candidates.find(candidate => {
+            return Math.abs(candidate.x - refinedBest.x) > patchWidth / 2 || Math.abs(candidate.y - refinedBest.y) > patchHeight / 2;
+        });
+        return [refinedBest, runnerUp].filter(Boolean);
+    }
+
+    function createVisualAnchorFromCanvas(canvas, xRatio, yRatio) {
+        const thumbnail = readCanvasThumbnail(canvas);
+        const rect = calculateVisualAnchorRect(xRatio, yRatio);
+        if (!thumbnail) return null;
+        const feature = sampleVisualAnchorFeature(
+            thumbnail,
+            Math.round(rect.x * thumbnail.width),
+            Math.round(rect.y * thumbnail.height),
+            Math.round(rect.width * thumbnail.width),
+            Math.round(rect.height * thumbnail.height),
+            VISUAL_ANCHOR_FEATURE_COLUMNS,
+            VISUAL_ANCHOR_FEATURE_ROWS
+        );
+        return normalizeVisualAnchor({
+            rect,
+            featureColumns: VISUAL_ANCHOR_FEATURE_COLUMNS,
+            featureRows: VISUAL_ANCHOR_FEATURE_ROWS,
+            feature
+        });
+    }
+
+    async function findVisualAnchorAcrossPages(pages, template) {
+        const visualAnchor = template?.visualAnchor;
+        if (!visualAnchor) return null;
+        const matches = [];
+        for (let index = 0; index < pages.length; index += 1) {
+            const canvasBox = pages[index];
+            const canvas = canvasBox.querySelector(SELECTORS.signatureCanvas);
+            const aspectRatio = getCanvasBoxAspectRatio(canvasBox);
+            if (!canvas || (template.pageAspectRatio && aspectRatio && Math.abs(aspectRatio - template.pageAspectRatio) / template.pageAspectRatio > 0.04)) continue;
+            const thumbnail = readCanvasThumbnail(canvas);
+            const pageMatches = findVisualAnchorMatchesOnThumbnail(thumbnail, visualAnchor);
+            pageMatches.forEach(match => matches.push({ ...match, pageNumber: index + 1, canvasBox, canvas, thumbnail }));
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        matches.sort((left, right) => left.score - right.score);
+        const best = matches[0];
+        const decision = getVisualAnchorMatchDecision(best?.score, matches[1]?.score);
+        if (!decision.matched) return { matched: false, reason: decision.reason, best, next: matches[1] };
+        const targetXRatio = best.x / best.thumbnail.width + visualAnchor.rect.targetOffsetX;
+        const targetYRatio = best.y / best.thumbnail.height + visualAnchor.rect.targetOffsetY;
+        if (targetXRatio < 0 || targetXRatio > 1 || targetYRatio < 0 || targetYRatio > 1) return { matched: false, reason: 'out-of-page', best, next: matches[1] };
+        return { matched: true, ...best, targetXRatio, targetYRatio, next: matches[1] };
+    }
+
+    function removePositionTemplateReview() {
+        document.querySelector('div[data-auto-sign-template-review]')?.remove();
+    }
+
+    function persistPositionTemplate(template) {
+        const normalized = normalizePositionTemplate(template);
+        if (!normalized) return null;
+        const templates = getSignPositionTemplates().filter(item => {
+            return item.id !== normalized.id && item.name !== normalized.name;
+        });
+        templates.push(normalized);
+        setSignPositionTemplates(templates);
+        setActiveSignPositionTemplateId(normalized.id);
+        setSignPlacementMode(SIGN_PLACEMENT_MODES.TEMPLATE);
+        return normalized;
+    }
+
+    function openPositionTemplateReview(template, options = {}) {
+        const normalized = normalizePositionTemplate(template);
+        if (!normalized) {
+            setStatus('模板数据无效，请重新学习', 'error');
+            return false;
+        }
+        removePositionTemplateReview();
+
+        const review = document.createElement('div');
+        review.setAttribute('data-auto-sign-template-review', 'true');
+        review.style.position = 'fixed';
+        review.style.top = '54px';
+        review.style.left = '10px';
+        review.style.zIndex = '10001';
+        review.style.width = '300px';
+        review.style.padding = '14px';
+        review.style.backgroundColor = '#fff';
+        review.style.border = '1px solid #dcdfe6';
+        review.style.borderRadius = '8px';
+        review.style.boxShadow = '0 12px 28px rgba(31,45,61,0.2)';
+        review.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+        review.style.fontSize = '13px';
+        review.style.color = '#303133';
+
+        const title = document.createElement('div');
+        title.innerText = options.learning ? '确认位置模板' : '修改模板名称';
+        title.style.fontWeight = '700';
+        title.style.fontSize = '14px';
+        title.style.marginBottom = '10px';
+
+        const detected = document.createElement('div');
+        if (options.learning && options.pageNumber && options.totalPages) {
+            detected.innerText = `检测位置：第 ${options.pageNumber} / ${options.totalPages} 页`;
+            detected.style.marginBottom = '8px';
+            detected.style.padding = '7px 8px';
+            detected.style.borderRadius = '6px';
+            detected.style.backgroundColor = '#f5f7fa';
+            detected.style.color = '#606266';
+        }
+
+        const visualAnchorHint = document.createElement('div');
+        if (options.learning) {
+            visualAnchorHint.innerText = '已学习附近的表格画布特征。后续将自动寻找相同区域。';
+            visualAnchorHint.style.marginBottom = '8px';
+            visualAnchorHint.style.padding = '7px 8px';
+            visualAnchorHint.style.borderRadius = '6px';
+            visualAnchorHint.style.backgroundColor = '#f0f9eb';
+            visualAnchorHint.style.color = '#529b2e';
+            visualAnchorHint.style.fontSize = '12px';
+            visualAnchorHint.style.lineHeight = '1.45';
+        }
+
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.maxLength = 40;
+        nameInput.value = normalized.name;
+        nameInput.placeholder = '模板名称';
+        nameInput.style.width = '100%';
+        nameInput.style.height = '32px';
+        nameInput.style.padding = '0 8px';
+        nameInput.style.border = '1px solid #dcdfe6';
+        nameInput.style.borderRadius = '6px';
+        nameInput.style.boxSizing = 'border-box';
+
+        const help = document.createElement('div');
+        help.innerText = options.learning
+            ? '页码会由表格锚点自动定位，无需设置从头或从末页数。'
+            : '修改名称不会改变已经学习的表格锚点和页面内落点。';
+        help.style.marginTop = '8px';
+        help.style.fontSize = '12px';
+        help.style.lineHeight = '1.45';
+        help.style.color = '#606266';
+
+        const actionRow = document.createElement('div');
+        actionRow.style.display = 'grid';
+        actionRow.style.gridTemplateColumns = '1fr 1fr';
+        actionRow.style.gap = '8px';
+        actionRow.style.marginTop = '10px';
+        const confirmButton = document.createElement('button');
+        confirmButton.innerText = options.learning ? '确认保存' : '保存修改';
+        confirmButton.style.height = '32px';
+        confirmButton.style.border = 'none';
+        confirmButton.style.borderRadius = '6px';
+        confirmButton.style.backgroundColor = '#409EFF';
+        confirmButton.style.color = '#fff';
+        confirmButton.style.fontWeight = '700';
+        confirmButton.style.cursor = 'pointer';
+        confirmButton.onclick = () => {
+            const name = nameInput.value.trim();
+            if (!name) {
+                setStatus('模板名称不能为空', 'error');
+                return;
+            }
+            const saved = persistPositionTemplate({
+                ...normalized,
+                name
+            });
+            if (!saved) {
+                setStatus('模板保存失败，请重试', 'error');
+                return;
+            }
+            removePositionTemplateReview();
+            if (options.learning) {
+                positionTemplateLearningState = null;
+                removePositionTemplateLearningControls();
+            }
+            setStatus(`已保存位置模板：${saved.name}（表格锚点）`, 'success');
+        };
+
+        const backButton = document.createElement('button');
+        backButton.innerText = options.learning ? '返回调整' : '取消';
+        backButton.style.height = '32px';
+        backButton.style.border = '1px solid #dcdfe6';
+        backButton.style.borderRadius = '6px';
+        backButton.style.backgroundColor = '#fff';
+        backButton.style.color = '#606266';
+        backButton.style.fontWeight = '700';
+        backButton.style.cursor = 'pointer';
+        backButton.onclick = () => {
+            removePositionTemplateReview();
+            if (options.learning) {
+                setStatus('可继续调整签名位置，完成后再次点击“保存位置”', 'running');
+            }
+        };
+        actionRow.appendChild(confirmButton);
+        actionRow.appendChild(backButton);
+
+        review.appendChild(title);
+        if (options.learning && options.pageNumber && options.totalPages) review.appendChild(detected);
+        if (options.learning) review.appendChild(visualAnchorHint);
+        review.appendChild(nameInput);
+        review.appendChild(help);
+        review.appendChild(actionRow);
+        document.body.appendChild(review);
+        nameInput.focus();
+        nameInput.select();
+        return true;
+    }
+
+    function removePositionTemplateLearningControls() {
+        document.querySelector('div[data-auto-sign-learning-controls]')?.remove();
+    }
+
+    function cancelPositionTemplateLearning(message = '已取消位置学习') {
+        positionTemplateLearningState = null;
+        removePositionTemplateReview();
+        removePositionTemplateLearningControls();
+        setStatus(message, 'idle');
+    }
+
+    function saveLearnedPositionTemplate() {
+        if (!positionTemplateLearningState) return false;
+        const candidates = Array.from(document.querySelectorAll(SELECTORS.signatureOverlay)).filter(overlay => {
+            return !positionTemplateLearningState.initialOverlays.has(overlay) && !overlay.querySelector('img.date-mark');
+        });
+        const overlay = candidates[candidates.length - 1];
+        if (!overlay) {
+            setStatus('未找到新放置的签名，请先手动落章并调整位置', 'error');
+            return false;
+        }
+
+        const canvasBox = overlay.closest(SELECTORS.signatureCanvasBox);
+        const pages = getSignaturePageBoxes();
+        const pageIndex = pages.indexOf(canvasBox);
+        if (!canvasBox || pageIndex < 0) {
+            setStatus('无法识别签名所在页，请取消后重试', 'error');
+            return false;
+        }
+
+        const boxRect = canvasBox.getBoundingClientRect();
+        const overlayRect = overlay.getBoundingClientRect();
+        if (boxRect.width <= 0 || boxRect.height <= 0 || overlayRect.width <= 0 || overlayRect.height <= 0) {
+            setStatus('签名或页面尺寸无效，请确认页面已完全加载', 'error');
+            return false;
+        }
+
+        const pageNumber = pageIndex + 1;
+        const totalPages = pages.length;
+        const existingTemplate = positionTemplateLearningState.editingTemplateId
+            ? getSignPositionTemplates().find(item => item.id === positionTemplateLearningState.editingTemplateId)
+            : null;
+        const xRatio = (overlayRect.left + overlayRect.width / 2 - boxRect.left) / boxRect.width;
+        const yRatio = (overlayRect.top + overlayRect.height / 2 - boxRect.top) / boxRect.height;
+        const canvas = canvasBox.querySelector(SELECTORS.signatureCanvas);
+        const visualAnchor = createVisualAnchorFromCanvas(canvas, xRatio, yRatio);
+        if (!visualAnchor) {
+            setStatus('无法读取页面画布特征，请刷新页面后重新学习', 'error');
+            return false;
+        }
+        const template = normalizePositionTemplate({
+            id: existingTemplate?.id || `template-${Date.now()}`,
+            name: positionTemplateLearningState.name,
+            xRatio,
+            yRatio,
+            pageAspectRatio: boxRect.width / boxRect.height,
+            visualAnchor,
+            createdAt: existingTemplate?.createdAt || Date.now()
+        });
+        if (!template) {
+            setStatus('模板数据无效，请取消后重试', 'error');
+            return false;
+        }
+
+        return openPositionTemplateReview(template, { learning: true, pageNumber, totalPages });
+    }
+
+    function createPositionTemplateLearningControls() {
+        removePositionTemplateLearningControls();
+        const controls = document.createElement('div');
+        controls.setAttribute('data-auto-sign-learning-controls', 'true');
+        controls.style.display = 'flex';
+        controls.style.gap = '6px';
+
+        const saveButton = document.createElement('button');
+        saveButton.setAttribute('data-auto-sign-learning-save', 'true');
+        saveButton.innerText = '保存位置';
+        saveButton.style.padding = '8px 12px';
+        saveButton.style.border = 'none';
+        saveButton.style.borderRadius = '4px';
+        saveButton.style.backgroundColor = '#409EFF';
+        saveButton.style.color = '#fff';
+        saveButton.style.fontWeight = '700';
+        saveButton.style.cursor = 'pointer';
+        saveButton.onclick = saveLearnedPositionTemplate;
+
+        const cancelButton = document.createElement('button');
+        cancelButton.setAttribute('data-auto-sign-learning-cancel', 'true');
+        cancelButton.innerText = '取消学习';
+        cancelButton.style.padding = '8px 12px';
+        cancelButton.style.border = '1px solid #dcdfe6';
+        cancelButton.style.borderRadius = '4px';
+        cancelButton.style.backgroundColor = '#fff';
+        cancelButton.style.color = '#606266';
+        cancelButton.style.fontWeight = '700';
+        cancelButton.style.cursor = 'pointer';
+        cancelButton.onclick = () => cancelPositionTemplateLearning();
+
+        controls.appendChild(saveButton);
+        controls.appendChild(cancelButton);
+        getControlToolbar().appendChild(controls);
+    }
+
+    function startPositionTemplateLearning(name, editingTemplateId = '') {
+        const normalizedName = String(name || '').trim().slice(0, 40);
+        if (getPageType() !== 'signature') {
+            setStatus('请在电子签章页面打开目标文件后学习位置', 'error');
+            return false;
+        }
+        if (isAutoSignRunningState()) {
+            setStatus('请先停止运行，再学习签章位置', 'error');
+            return false;
+        }
+        if (!normalizedName) {
+            setStatus('请先填写模板名称', 'error');
+            return false;
+        }
+        positionTemplateLearningState = {
+            name: normalizedName,
+            editingTemplateId: String(editingTemplateId || ''),
+            initialOverlays: new Set(document.querySelectorAll(SELECTORS.signatureOverlay))
+        };
+        closeSettingsPanel();
+        createPositionTemplateLearningControls();
+        setStatus('学习中：请手动放置签名，调整后点击“保存位置”', 'running');
+        return true;
     }
 
     function getQueryIntervalSeconds() {
@@ -359,6 +939,19 @@
         });
     }
 
+    function updateSignPlacementControls() {
+        const placementMode = getSignPlacementMode();
+        document.querySelectorAll('button[data-auto-sign-placement-mode]').forEach(button => {
+            applySettingButtonStyle(button, button.dataset.value === placementMode);
+            button.disabled = isAutoSignRunningState();
+            button.style.opacity = button.disabled ? '0.55' : '1';
+        });
+        const fixedContent = document.querySelector('div[data-auto-sign-fixed-position-content]');
+        const templateContent = document.querySelector('div[data-auto-sign-template-position-content]');
+        if (fixedContent) fixedContent.style.display = placementMode === SIGN_PLACEMENT_MODES.FIXED ? 'block' : 'none';
+        if (templateContent) templateContent.style.display = placementMode === SIGN_PLACEMENT_MODES.TEMPLATE ? 'block' : 'none';
+    }
+
     function setSettingsDisabledState(running) {
         const disabledHint = document.querySelector('div[data-auto-sign-settings-running-hint]');
         const queryIntervalDecrease = document.querySelector('button[data-auto-sign-query-interval-decrease]');
@@ -366,6 +959,12 @@
         const nextFileTimeoutDecrease = document.querySelector('button[data-auto-sign-next-file-timeout-decrease]');
         const nextFileTimeoutIncrease = document.querySelector('button[data-auto-sign-next-file-timeout-increase]');
         updateSignPositionButtons();
+        updateSignPlacementControls();
+        document.querySelectorAll('[data-auto-sign-template-control]').forEach(control => {
+            control.disabled = running === true;
+            control.style.opacity = running ? '0.55' : '1';
+            control.style.cursor = running ? 'not-allowed' : 'pointer';
+        });
         if (queryIntervalDecrease) {
             queryIntervalDecrease.disabled = running === true;
             queryIntervalDecrease.style.opacity = running ? '0.55' : '1';
@@ -447,8 +1046,42 @@
         positionSection.style.borderRadius = '8px';
         positionSection.style.backgroundColor = '#fafafa';
 
+        const placementLabel = document.createElement('div');
+        placementLabel.innerText = '签章方式';
+        placementLabel.style.marginBottom = '8px';
+        placementLabel.style.fontWeight = '700';
+        placementLabel.style.color = '#303133';
+
+        const placementModeRow = document.createElement('div');
+        placementModeRow.style.display = 'grid';
+        placementModeRow.style.gridTemplateColumns = '1fr 1fr';
+        placementModeRow.style.gap = '6px';
+        placementModeRow.style.marginBottom = '10px';
+
+        const createPlacementModeButton = (mode, text) => {
+            const button = document.createElement('button');
+            button.setAttribute('data-auto-sign-placement-mode', 'true');
+            button.dataset.value = mode;
+            button.innerText = text;
+            button.onclick = () => {
+                if (isAutoSignRunningState()) {
+                    setStatus('运行中：停止后才能修改签章方式');
+                    return;
+                }
+                setSignPlacementMode(mode);
+                updateSignPlacementControls();
+                setStatus(`已选择签章方式：${text}`, 'success');
+            };
+            placementModeRow.appendChild(button);
+        };
+        createPlacementModeButton(SIGN_PLACEMENT_MODES.FIXED, '固定位置');
+        createPlacementModeButton(SIGN_PLACEMENT_MODES.TEMPLATE, '位置模板');
+
+        const fixedPositionContent = document.createElement('div');
+        fixedPositionContent.setAttribute('data-auto-sign-fixed-position-content', 'true');
+
         const label = document.createElement('div');
-        label.innerText = '签章位置';
+        label.innerText = '固定位置';
         label.style.marginBottom = '8px';
         label.style.fontWeight = '700';
         label.style.color = '#303133';
@@ -484,9 +1117,197 @@
         randomPositionButton.style.marginTop = '8px';
         randomPositionButton.style.width = '100%';
 
-        positionSection.appendChild(label);
-        positionSection.appendChild(positionGrid);
-        positionSection.appendChild(randomPositionButton);
+        fixedPositionContent.appendChild(label);
+        fixedPositionContent.appendChild(positionGrid);
+        fixedPositionContent.appendChild(randomPositionButton);
+
+        const templatePositionContent = document.createElement('div');
+        templatePositionContent.setAttribute('data-auto-sign-template-position-content', 'true');
+
+        const templateSelectLabel = document.createElement('div');
+        templateSelectLabel.innerText = '当前模板';
+        templateSelectLabel.style.marginBottom = '6px';
+        templateSelectLabel.style.fontWeight = '700';
+
+        const templateSelect = document.createElement('select');
+        templateSelect.setAttribute('data-auto-sign-template-control', 'true');
+        templateSelect.setAttribute('data-auto-sign-template-select', 'true');
+        templateSelect.style.width = '100%';
+        templateSelect.style.height = '32px';
+        templateSelect.style.border = '1px solid #dcdfe6';
+        templateSelect.style.borderRadius = '6px';
+        templateSelect.style.backgroundColor = '#fff';
+        templateSelect.style.padding = '0 8px';
+        const templates = getSignPositionTemplates();
+        const activeTemplateId = getActiveSignPositionTemplateId();
+        const emptyOption = document.createElement('option');
+        emptyOption.value = '';
+        emptyOption.innerText = templates.length ? '请选择位置模板' : '暂无模板，请先学习';
+        templateSelect.appendChild(emptyOption);
+        templates.forEach(template => {
+            const option = document.createElement('option');
+            option.value = template.id;
+            option.innerText = template.name;
+            option.selected = template.id === activeTemplateId;
+            templateSelect.appendChild(option);
+        });
+
+        const templateSummary = document.createElement('div');
+        templateSummary.setAttribute('data-auto-sign-template-summary', 'true');
+        templateSummary.style.marginTop = '8px';
+        templateSummary.style.padding = '8px';
+        templateSummary.style.borderRadius = '6px';
+        templateSummary.style.backgroundColor = '#f5f7fa';
+        templateSummary.style.color = '#606266';
+        templateSummary.style.fontSize = '12px';
+        templateSummary.style.lineHeight = '1.45';
+
+        let editTemplateButton = null;
+        let relearnTemplateButton = null;
+        let deleteTemplateButton = null;
+        const updateSelectedTemplateDetails = () => {
+            const selected = getActiveSignPositionTemplate();
+            templateSummary.innerText = selected
+                ? `${selected.name} · 表格锚点已学习`
+                : '选择模板后会在这里显示表格锚点状态';
+            [editTemplateButton, relearnTemplateButton, deleteTemplateButton].filter(Boolean).forEach(button => {
+                const disabled = !selected || isAutoSignRunningState();
+                button.disabled = disabled;
+                button.style.opacity = disabled ? '0.55' : '1';
+                button.style.cursor = disabled ? 'not-allowed' : 'pointer';
+            });
+        };
+        templateSelect.onchange = () => {
+            setActiveSignPositionTemplateId(templateSelect.value);
+            if (templateSelect.value) {
+                setSignPlacementMode(SIGN_PLACEMENT_MODES.TEMPLATE);
+                const selected = getActiveSignPositionTemplate();
+                setStatus(`已选择位置模板：${selected?.name || ''}（表格锚点）`, 'success');
+            }
+            updateSelectedTemplateDetails();
+        };
+
+        const templateNameInput = document.createElement('input');
+        templateNameInput.setAttribute('data-auto-sign-template-control', 'true');
+        templateNameInput.setAttribute('data-auto-sign-template-name', 'true');
+        templateNameInput.type = 'text';
+        templateNameInput.maxLength = 40;
+        templateNameInput.placeholder = '新模板名称（请勿填写业务信息）';
+        templateNameInput.style.width = '100%';
+        templateNameInput.style.height = '32px';
+        templateNameInput.style.marginTop = '8px';
+        templateNameInput.style.padding = '0 8px';
+        templateNameInput.style.border = '1px solid #dcdfe6';
+        templateNameInput.style.borderRadius = '6px';
+        templateNameInput.style.boxSizing = 'border-box';
+
+        const learnButton = document.createElement('button');
+        learnButton.setAttribute('data-auto-sign-template-control', 'true');
+        learnButton.setAttribute('data-auto-sign-template-learn', 'true');
+        learnButton.innerText = '开始学习';
+        learnButton.style.height = '32px';
+        learnButton.style.border = '1px solid #409EFF';
+        learnButton.style.borderRadius = '6px';
+        learnButton.style.backgroundColor = '#ecf5ff';
+        learnButton.style.color = '#1677d2';
+        learnButton.style.fontWeight = '700';
+        learnButton.style.cursor = 'pointer';
+        learnButton.style.width = '100%';
+        learnButton.style.marginTop = '8px';
+        learnButton.onclick = () => startPositionTemplateLearning(templateNameInput.value);
+
+        const templateActionRow = document.createElement('div');
+        templateActionRow.style.display = 'grid';
+        templateActionRow.style.gridTemplateColumns = '1fr 1fr';
+        templateActionRow.style.gap = '6px';
+        templateActionRow.style.marginTop = '8px';
+
+        editTemplateButton = document.createElement('button');
+        editTemplateButton.setAttribute('data-auto-sign-template-control', 'true');
+        editTemplateButton.setAttribute('data-auto-sign-template-edit', 'true');
+        editTemplateButton.innerText = '修改模板名称';
+        editTemplateButton.style.height = '32px';
+        editTemplateButton.style.border = '1px solid #dcdfe6';
+        editTemplateButton.style.borderRadius = '6px';
+        editTemplateButton.style.backgroundColor = '#fff';
+        editTemplateButton.style.color = '#303133';
+        editTemplateButton.onclick = () => {
+            const activeTemplate = getActiveSignPositionTemplate();
+            if (!activeTemplate) {
+                setStatus('请先选择要修改的位置模板', 'error');
+                return;
+            }
+            closeSettingsPanel();
+            openPositionTemplateReview(activeTemplate, { learning: false });
+        };
+
+        relearnTemplateButton = document.createElement('button');
+        relearnTemplateButton.setAttribute('data-auto-sign-template-control', 'true');
+        relearnTemplateButton.setAttribute('data-auto-sign-template-relearn', 'true');
+        relearnTemplateButton.innerText = '重新学习位置';
+        relearnTemplateButton.style.height = '32px';
+        relearnTemplateButton.style.border = '1px solid #409EFF';
+        relearnTemplateButton.style.borderRadius = '6px';
+        relearnTemplateButton.style.backgroundColor = '#ecf5ff';
+        relearnTemplateButton.style.color = '#1677d2';
+        relearnTemplateButton.onclick = () => {
+            const activeTemplate = getActiveSignPositionTemplate();
+            if (!activeTemplate) {
+                setStatus('请先选择要重新学习的位置模板', 'error');
+                return;
+            }
+            startPositionTemplateLearning(activeTemplate.name, activeTemplate.id);
+        };
+        templateActionRow.appendChild(editTemplateButton);
+        templateActionRow.appendChild(relearnTemplateButton);
+
+        deleteTemplateButton = document.createElement('button');
+        deleteTemplateButton.setAttribute('data-auto-sign-template-control', 'true');
+        deleteTemplateButton.setAttribute('data-auto-sign-template-delete', 'true');
+        deleteTemplateButton.innerText = '删除当前模板';
+        deleteTemplateButton.style.width = '100%';
+        deleteTemplateButton.style.height = '30px';
+        deleteTemplateButton.style.marginTop = '8px';
+        deleteTemplateButton.style.border = '1px solid #f56c6c';
+        deleteTemplateButton.style.borderRadius = '6px';
+        deleteTemplateButton.style.backgroundColor = '#fff';
+        deleteTemplateButton.style.color = '#d93025';
+        deleteTemplateButton.style.cursor = 'pointer';
+        deleteTemplateButton.onclick = () => {
+            const activeTemplate = getActiveSignPositionTemplate();
+            if (!activeTemplate) {
+                setStatus('请先选择要删除的位置模板', 'error');
+                return;
+            }
+            if (!window.confirm(`确定删除位置模板“${activeTemplate.name}”吗？`)) return;
+            setSignPositionTemplates(getSignPositionTemplates().filter(item => item.id !== activeTemplate.id));
+            setActiveSignPositionTemplateId('');
+            setStatus(`已删除位置模板：${activeTemplate.name}`, 'success');
+            closeSettingsPanel();
+            toggleSettingsPanel();
+        };
+
+        const templateHelp = document.createElement('div');
+        templateHelp.innerText = '在签名页开始学习后，手动放置签名并调整，再点工具栏“保存位置”。脚本会记录附近表格画布特征；匹配不可靠时会停止，不会猜测位置。签名大小沿用平台默认。';
+        templateHelp.style.marginTop = '8px';
+        templateHelp.style.fontSize = '12px';
+        templateHelp.style.color = '#606266';
+        templateHelp.style.lineHeight = '1.5';
+
+        templatePositionContent.appendChild(templateSelectLabel);
+        templatePositionContent.appendChild(templateSelect);
+        templatePositionContent.appendChild(templateSummary);
+        templatePositionContent.appendChild(templateNameInput);
+        templatePositionContent.appendChild(learnButton);
+        templatePositionContent.appendChild(templateActionRow);
+        templatePositionContent.appendChild(deleteTemplateButton);
+        templatePositionContent.appendChild(templateHelp);
+        updateSelectedTemplateDetails();
+
+        positionSection.appendChild(placementLabel);
+        positionSection.appendChild(placementModeRow);
+        positionSection.appendChild(fixedPositionContent);
+        positionSection.appendChild(templatePositionContent);
 
         const querySection = document.createElement('div');
         querySection.style.marginTop = '10px';
@@ -823,7 +1644,7 @@
                 `页面类型：${getPageTypeForLog()}`,
                 `浏览器：${navigator.userAgent}`,
                 `运行状态：${getAutoSignState()}`,
-                `签章位置：${getSignPositionLabel(getSignPositionMode())}`,
+                `签章位置：${getSignPlacementLabel()}`,
                 `查询间隔：${getQueryIntervalSeconds()} 秒`,
                 `文件加载超时：${getNextFileTimeoutMinutes()} 分钟`,
                 `批次已提交标记：${hasSubmittedBatchOnce() ? '是' : '否'}`,
@@ -860,6 +1681,7 @@
                 const dot = badge.querySelector('span[data-auto-sign-status-dot]');
                 const textEl = badge.querySelector('span[data-auto-sign-status-text]');
                 badge.setAttribute('data-auto-sign-status-type', type);
+                badge.title = normalizedText;
                 badge.style.backgroundColor = style.background;
                 badge.style.border = `1px solid ${style.border}`;
                 badge.style.color = style.color;
@@ -2068,6 +2890,85 @@
         } catch (e) {}
     }
 
+    async function getCurrentSignTarget() {
+        if (getSignPlacementMode() === SIGN_PLACEMENT_MODES.FIXED) {
+            const canvas = document.querySelector(SELECTORS.signatureCanvas);
+            if (!canvas) return null;
+            return { canvas, position: calculateSignPosition(canvas), template: null };
+        }
+
+        const template = getActiveSignPositionTemplate();
+        if (!template) {
+            notifyAttention('当前选择了位置模板模式，但尚未选择模板。请停止后在设置中选择模板。');
+            stopProcess(true);
+            return null;
+        }
+
+        const pages = getSignaturePageBoxes();
+        if (!template.visualAnchor) {
+            notifyAttention(`位置模板“${template.name}”缺少表格锚点，请重新学习后再运行。`);
+            stopProcess(true);
+            return null;
+        }
+        setStatus(`正在匹配模板“${template.name}”的表格位置...`);
+        const visualMatch = await findVisualAnchorAcrossPages(pages, template);
+        if (!visualMatch?.matched) {
+            const reason = visualMatch?.reason === 'ambiguous'
+                ? '找到多个相近的表格位置'
+                : '没有找到足够相似的表格位置';
+            notifyAttention(`位置模板“${template.name}”${reason}，已停止自动签章。请确认文件版式后重新学习模板。`);
+            stopProcess(true);
+            return null;
+        }
+        const pageNumber = visualMatch.pageNumber;
+        const canvasBox = visualMatch.canvasBox;
+        const canvas = visualMatch.canvas;
+        const xRatio = visualMatch.targetXRatio;
+        const yRatio = visualMatch.targetYRatio;
+        const visualScore = visualMatch.score;
+        setStatus(`已通过表格锚点定位第 ${pageNumber} / ${pages.length} 页`);
+
+        if (!canvas) {
+            notifyAttention(`位置模板“${template.name}”对应页面的画布未加载，请刷新后重试。`);
+            stopProcess(true);
+            return null;
+        }
+
+        const currentAspectRatio = getCanvasBoxAspectRatio(canvasBox);
+        if (template.pageAspectRatio && currentAspectRatio) {
+            const differenceRatio = Math.abs(currentAspectRatio - template.pageAspectRatio) / template.pageAspectRatio;
+            if (differenceRatio > 0.04) {
+                notifyAttention(`位置模板“${template.name}”页面比例与模板不一致，已停止自动落章。`);
+                stopProcess(true);
+                return null;
+            }
+        }
+
+        try { canvasBox.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' }); } catch (e) {}
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) {
+            notifyAttention(`位置模板“${template.name}”的目标页不可见，请刷新后重试。`);
+            stopProcess(true);
+            return null;
+        }
+
+        const position = {
+            x: rect.left + rect.width * xRatio,
+            y: rect.top + rect.height * yRatio
+        };
+        addAutoSignEvent('template_sign_target', {
+            templateName: template.name,
+            pageNumber,
+            totalPages: pages.length,
+            xRatio,
+            yRatio,
+            targetSource: 'visual-anchor',
+            visualScore
+        }, 'info');
+        return { canvas, position, template, pageNumber, totalPages: pages.length };
+    }
+
     // 主要签署流程 - 移除 data-v 属性依赖
     async function signProcess() {
         try {
@@ -2089,7 +2990,6 @@
                 stopProcess(true);
                 return false;
             }
-            const canvasNow = document.querySelector(SELECTORS.signatureCanvas);
             await new Promise(r => setTimeout(r, 500));
             
             let signatureModuleNow = document.querySelector(SELECTORS.signatureModule);
@@ -2098,11 +2998,14 @@
                 setStatus('签名模块未出现，请检查浏览器是否拦截弹窗');
                 return false;
             }
+            const signTarget = await getCurrentSignTarget();
+            if (!signTarget) {
+                return false;
+            }
             // 优先真实点击；如被拦截，再用事件模拟
             setStatus('正在执行签名操作...');
             try { signatureModuleNow.click(); } catch (e) { try { signatureModuleNow.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); } catch (e2) {} }
-            const posNow = calculateSignPosition(canvasNow);
-            simulateClick(canvasNow, posNow.x, posNow.y);
+            simulateClick(signTarget.canvas, signTarget.position.x, signTarget.position.y);
 
             // 点击确认签署（签章成功的唯一依据：确认签署后出现确认弹窗）
             console.log('查找确认签署按钮...');
@@ -2176,10 +3079,15 @@
         if (settingsButton) settingsButton.remove();
         if (settingsPanel) closeSettingsPanel();
         if (badge) badge.remove();
+        removePositionTemplateReview();
         statusBadge = null;
     }
 
     function syncControlVisibility() {
+        if (getPageType() !== 'signature' && positionTemplateLearningState) {
+            positionTemplateLearningState = null;
+            removePositionTemplateLearningControls();
+        }
         if (isSupportedAutoSignPage()) {
             createControlButton();
             return;
@@ -2287,12 +3195,20 @@
 
     // 修改startProcess函数
     function startProcess() {
+        if (positionTemplateLearningState) {
+            setStatus('请先保存位置或取消学习，再开始运行', 'error');
+            return;
+        }
         if (manualStopped || isAutoSignManuallyStoppedState()) {
             console.log('检测到手动停止标记，禁止启动');
             return;
         }
         if (processStarted) {
             console.log('已有处理流程正在运行，忽略重复启动');
+            return;
+        }
+        if (getSignPlacementMode() === SIGN_PLACEMENT_MODES.TEMPLATE && !getActiveSignPositionTemplate()) {
+            setStatus('请先在设置中选择位置模板，再开始运行', 'error');
             return;
         }
         
@@ -2309,6 +3225,8 @@
         addAutoSignEvent('start_process', {
             signPosition: selectedPosition,
             signPositionLabel: getSignPositionLabel(selectedPosition),
+            signPlacementMode: getSignPlacementMode(),
+            signPlacementLabel: getSignPlacementLabel(),
             wasAlreadyRunning
         }, 'info');
         setAutoSignState(AUTO_SIGN_STATES.RUNNING);
@@ -2317,7 +3235,7 @@
         acquireWakeLock();
         // 开启自动关闭完成确认弹窗
         startAutoCloseMessageBox();
-        setStatus(`运行中：签字位置 ${getSignPositionLabel(selectedPosition)}`);
+        setStatus(`运行中：${getSignPlacementLabel()}`);
         
         // 检查是否是签名页面
         if (window.location.href.includes('pageseal/signature')) {
