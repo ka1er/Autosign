@@ -4,19 +4,14 @@
 
 ![Autosign v1.1.9 使用说明](https://github.com/ka1er/Autosign/releases/download/v1.1.9/autosign-v1.1.9-guide.png)
 
-## 当前推荐版本
+## 当前版本
 
-当前稳定版本：`v1.1.9`
+| 通道 | 安装地址 | 版本 |
+|---|---|---|
+| 稳定版 | [main raw](https://raw.githubusercontent.com/ka1er/Autosign/main/autoSign.js) | 1.1.10 |
+| 测试版 | [beta raw](https://raw.githubusercontent.com/ka1er/Autosign/beta/autoSign.js) | 1.2.0-beta.1 |
 
-当前测试版本：`v1.2.0-beta.1`
-
-`v1.1.9` 在 `v1.1.8` 的基础上继续优化签章系统升级后的流程稳定性，重点减少待办页误运行、签字页切换文件卡住、重复选择刚签过文件等问题。
-
-版本号以 `autoSign.js` 文件头部为准：
-
-```javascript
-// @version      1.2.0-beta.1
-```
+稳定版只收验证过的版本，装了就跟着 `main` 自动更新；测试版放还在验证的新功能，装了就跟着 `beta` 自动更新。版本号以 `autoSign.js` 文件头部 `@version` 为准。
 
 ## 勘察报告 AI 视觉定位（测试功能）
 
