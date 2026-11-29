@@ -36,6 +36,8 @@
 
 如果通过 GreasyFork 安装，可以在 Tampermonkey 中使用脚本更新功能获取正式版本更新。
 
+如果从 [GitHub main 的 raw 地址](https://raw.githubusercontent.com/ka1er/Autosign/main/autoSign.js) 安装，脚本会按 `@updateURL` 跟随 `main` 自动检查更新。
+
 ## 基本使用
 
 1. 打开 PMS 待办页面或签章相关页面。
