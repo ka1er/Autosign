@@ -179,7 +179,940 @@
     const VISUAL_ANCHOR_MIN_SCORE_GAP = 0.018;
     let positionTemplateLearningState = null;
 
+    const AUTO_SIGN_UI_STYLES = `
+/* Hallmark · checked: 2026-12-01 · genre: modern-minimal · shape: app screen
+ * floor: 0 FAIL · fixed: 10a, 20, 24b, 26a, 27, 40, 48, F7, F24
+ * built: the project · redesign: polish · v2.0.0 */
+[data-theme="autosign"] {
+    --as-font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+    --as-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    --as-surface: #ffffff;
+    --as-surface-subtle: #f5f7fb;
+    --as-surface-hover: #ebf0f7;
+    --as-backdrop: rgba(15, 23, 42, 0.46);
+
+    --as-ink: #162033;
+    --as-ink-muted: #475569;
+    --as-border: #dce3ee;
+    --as-border-control: #7d8da3;
+
+    --as-primary: #1565c0;
+    --as-primary-hover: #0f52a0;
+    --as-primary-ink: #ffffff;
+    --as-primary-soft: #eef5ff;
+    --as-primary-soft-hover: #dcebff;
+    --as-primary-soft-ink: #124894;
+    --as-primary-border: #8db9f2;
+
+    --as-danger: #c62828;
+    --as-danger-hover: #a61e1e;
+    --as-danger-ink: #ffffff;
+    --as-danger-soft: #fef2f2;
+    --as-danger-soft-ink: #991b1b;
+    --as-danger-border: #e57373;
+
+    --as-success-soft: #eefaf2;
+    --as-success-ink: #166534;
+    --as-success-border: #7ad99c;
+    --as-success-dot: #15803d;
+
+    --as-warning: #a15c00;
+    --as-warning-hover: #854b00;
+    --as-warning-ink: #ffffff;
+    --as-warning-soft: #fff8eb;
+    --as-warning-soft-ink: #8a4b00;
+    --as-warning-border: #e9b963;
+    --as-warning-dot: #c26d00;
+
+    --as-idle-soft: #f4f6fa;
+    --as-idle-ink: #334155;
+    --as-idle-border: #cbd5e1;
+    --as-idle-dot: #5c6d84;
+
+    --as-focus: #1565c0;
+
+    --as-preview-seal-ring: #c62828;
+    --as-preview-seal-fill: rgba(198, 40, 40, 0.14);
+    --as-preview-seal-halo: 0 0 0 4px rgba(198, 40, 40, 0.10);
+    --as-preview-sig-ring: #1565c0;
+    --as-preview-sig-fill: rgba(21, 101, 192, 0.14);
+    --as-preview-sig-halo: 0 0 0 4px rgba(21, 101, 192, 0.10);
+    --as-preview-badge-bg: rgba(255, 255, 255, 0.94);
+
+    --as-space-1: 4px;
+    --as-space-2: 8px;
+    --as-space-3: 12px;
+    --as-space-4: 16px;
+    --as-space-5: 20px;
+
+    --as-radius-sm: 6px;
+    --as-radius-md: 8px;
+    --as-radius-lg: 10px;
+    --as-radius-pill: 999px;
+
+    --as-shadow-dock: 0 4px 12px rgba(15, 23, 42, 0.12);
+    --as-shadow-panel: 0 8px 20px rgba(15, 23, 42, 0.16);
+    --as-shadow-modal: 0 12px 20px rgba(15, 23, 42, 0.22);
+
+    --as-dur-micro: 100ms;
+    --as-dur-short: 160ms;
+    --as-ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+    box-sizing: border-box;
+    font-family: var(--as-font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--as-ink);
+    letter-spacing: normal;
+    -webkit-font-smoothing: antialiased;
+}
+[data-theme="autosign"] *,
+[data-theme="autosign"] *::before,
+[data-theme="autosign"] *::after {
+    box-sizing: border-box;
+    font-family: inherit;
+    letter-spacing: normal;
+}
+
+/* Floating toolbar dock */
+.as-toolbar {
+    position: fixed;
+    top: var(--as-space-2);
+    left: var(--as-space-2);
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--as-space-2);
+    max-width: calc(100% - var(--as-space-4));
+    padding: var(--as-space-1) var(--as-space-2);
+    background-color: var(--as-surface);
+    border: 1px solid var(--as-border);
+    border-radius: var(--as-radius-lg);
+    box-shadow: var(--as-shadow-dock);
+    pointer-events: auto;
+}
+
+/* Unified button hierarchy */
+.as-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--as-space-1);
+    min-height: 32px;
+    padding: 0 var(--as-space-3);
+    border: 1px solid transparent;
+    border-radius: var(--as-radius-sm);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color var(--as-dur-short) var(--as-ease-out),
+        border-color var(--as-dur-short) var(--as-ease-out),
+        color var(--as-dur-short) var(--as-ease-out),
+        transform var(--as-dur-micro) var(--as-ease-out);
+}
+.as-btn:focus-visible {
+    outline: 2px solid var(--as-focus);
+    outline-offset: 2px;
+}
+.as-btn:active:not(:disabled) {
+    transform: translateY(1px);
+}
+.as-btn:disabled,
+.as-btn[aria-disabled="true"] {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+}
+.as-btn--full {
+    width: 100%;
+}
+.as-btn--sm {
+    min-height: 28px;
+    padding: 0 var(--as-space-2);
+    font-size: 12px;
+}
+.as-btn--primary {
+    background-color: var(--as-primary);
+    border-color: var(--as-primary);
+    color: var(--as-primary-ink);
+}
+.as-btn--danger-solid {
+    background-color: var(--as-danger);
+    border-color: var(--as-danger);
+    color: var(--as-danger-ink);
+}
+.as-btn--warning {
+    background-color: var(--as-warning);
+    border-color: var(--as-warning);
+    color: var(--as-warning-ink);
+}
+.as-btn--secondary {
+    background-color: var(--as-surface);
+    border-color: var(--as-border-control);
+    color: var(--as-ink);
+}
+.as-btn--soft {
+    background-color: var(--as-primary-soft);
+    border-color: var(--as-primary-border);
+    color: var(--as-primary-soft-ink);
+}
+.as-btn--danger {
+    background-color: var(--as-surface);
+    border-color: var(--as-danger-border);
+    color: var(--as-danger-soft-ink);
+}
+.as-btn--ghost {
+    background-color: transparent;
+    border-color: var(--as-border);
+    color: var(--as-ink-muted);
+}
+.as-btn--secondary[data-open="true"] {
+    background-color: var(--as-primary-soft);
+    border-color: var(--as-primary-border);
+    color: var(--as-primary-soft-ink);
+}
+.as-btn--secondary[data-running="true"] {
+    background-color: var(--as-surface-subtle);
+    border-color: var(--as-border);
+    color: var(--as-ink-muted);
+}
+.as-btn--choice {
+    min-height: 32px;
+    padding: 0 var(--as-space-2);
+    font-size: 12px;
+    font-weight: 500;
+    background-color: var(--as-surface);
+    border-color: var(--as-border-control);
+    color: var(--as-ink);
+}
+.as-btn--choice[data-active="true"] {
+    background-color: var(--as-primary-soft);
+    border-color: var(--as-primary);
+    color: var(--as-primary-soft-ink);
+    font-weight: 600;
+}
+.as-btn--stepper {
+    width: 44px;
+    min-height: 32px;
+    padding: 0;
+    font-size: 14px;
+    font-weight: 700;
+    background-color: var(--as-surface);
+    border-color: var(--as-border-control);
+    color: var(--as-ink);
+}
+@media (hover: hover) {
+    .as-btn--primary:hover:not(:disabled) {
+        background-color: var(--as-primary-hover);
+        border-color: var(--as-primary-hover);
+    }
+    .as-btn--danger-solid:hover:not(:disabled) {
+        background-color: var(--as-danger-hover);
+        border-color: var(--as-danger-hover);
+    }
+    .as-btn--warning:hover:not(:disabled) {
+        background-color: var(--as-warning-hover);
+        border-color: var(--as-warning-hover);
+    }
+    .as-btn--secondary:hover:not(:disabled),
+    .as-btn--choice:hover:not(:disabled),
+    .as-btn--stepper:hover:not(:disabled),
+    .as-btn--ghost:hover:not(:disabled) {
+        background-color: var(--as-surface-hover);
+        color: var(--as-ink);
+    }
+    .as-btn--soft:hover:not(:disabled),
+    .as-btn--choice[data-active="true"]:hover:not(:disabled) {
+        background-color: var(--as-primary-soft-hover);
+    }
+    .as-btn--danger:hover:not(:disabled) {
+        background-color: var(--as-danger-soft);
+        border-color: var(--as-danger);
+    }
+}
+
+/* Close icon button with 44px hit target expansion */
+.as-close-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--as-radius-sm);
+    background-color: transparent;
+    color: var(--as-ink-muted);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color var(--as-dur-short) var(--as-ease-out),
+        color var(--as-dur-short) var(--as-ease-out),
+        transform var(--as-dur-micro) var(--as-ease-out);
+}
+.as-close-btn::before {
+    content: "";
+    position: absolute;
+    inset: -8px;
+}
+.as-close-btn:focus-visible {
+    outline: 2px solid var(--as-focus);
+    outline-offset: 2px;
+}
+.as-close-btn:active {
+    transform: translateY(1px);
+}
+@media (hover: hover) {
+    .as-close-btn:hover {
+        background-color: var(--as-surface-hover);
+        color: var(--as-ink);
+    }
+}
+
+/* Live status pill */
+.as-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--as-space-2);
+    min-height: 32px;
+    max-width: min(440px, 58cqi);
+    padding: var(--as-space-1) var(--as-space-3);
+    border: 1px solid var(--as-idle-border);
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-idle-soft);
+    color: var(--as-idle-ink);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: normal;
+}
+.as-status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--as-radius-pill);
+    flex: 0 0 auto;
+    background-color: var(--as-idle-dot);
+}
+.as-status-text {
+    overflow-wrap: break-word;
+    min-width: 0;
+}
+.as-status[data-auto-sign-status-type="running"] {
+    background-color: var(--as-primary-soft);
+    border-color: var(--as-primary-border);
+    color: var(--as-primary-soft-ink);
+}
+.as-status[data-auto-sign-status-type="running"] .as-status-dot {
+    background-color: var(--as-primary);
+}
+.as-status[data-auto-sign-status-type="waiting"] {
+    background-color: var(--as-warning-soft);
+    border-color: var(--as-warning-border);
+    color: var(--as-warning-soft-ink);
+}
+.as-status[data-auto-sign-status-type="waiting"] .as-status-dot {
+    background-color: var(--as-warning-dot);
+}
+.as-status[data-auto-sign-status-type="success"] {
+    background-color: var(--as-success-soft);
+    border-color: var(--as-success-border);
+    color: var(--as-success-ink);
+}
+.as-status[data-auto-sign-status-type="success"] .as-status-dot {
+    background-color: var(--as-success-dot);
+}
+.as-status[data-auto-sign-status-type="error"] {
+    background-color: var(--as-danger-soft);
+    border-color: var(--as-danger-border);
+    color: var(--as-danger-soft-ink);
+}
+.as-status[data-auto-sign-status-type="error"] .as-status-dot {
+    background-color: var(--as-danger);
+}
+
+/* Floating panels & settings drawer */
+.as-panel {
+    position: fixed;
+    z-index: 10001;
+    background-color: var(--as-surface);
+    border: 1px solid var(--as-border);
+    border-radius: var(--as-radius-lg);
+    box-shadow: var(--as-shadow-panel);
+    color: var(--as-ink);
+    scrollbar-width: thin;
+    scrollbar-color: var(--as-border-control) transparent;
+}
+.as-settings-panel {
+    top: 60px;
+    left: var(--as-space-2);
+    z-index: 9999;
+    width: 344px;
+    max-width: calc(100% - var(--as-space-4));
+    padding: 0;
+}
+.as-settings-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--as-space-3) var(--as-space-4);
+    background-color: var(--as-surface);
+    border-bottom: 1px solid var(--as-border);
+    border-top-left-radius: var(--as-radius-lg);
+    border-top-right-radius: var(--as-radius-lg);
+}
+.as-settings-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--as-ink);
+}
+.as-section {
+    padding: var(--as-space-3) var(--as-space-4);
+    border-top: 1px solid var(--as-border);
+}
+.as-section--first {
+    border-top: none;
+}
+.as-section--tinted {
+    background-color: var(--as-surface-subtle);
+}
+.as-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--as-space-2);
+    margin-bottom: var(--as-space-2);
+}
+.as-section-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--as-ink);
+    margin-bottom: var(--as-space-2);
+}
+.as-section-header .as-section-title {
+    margin-bottom: 0;
+}
+.as-field-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--as-ink);
+    margin-top: var(--as-space-2);
+    margin-bottom: var(--as-space-1);
+}
+.as-help {
+    margin-top: var(--as-space-2);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--as-ink-muted);
+}
+
+/* Form controls (constant 1px border, instant inset focus ring) */
+.as-input,
+.as-select {
+    width: 100%;
+    height: 32px;
+    padding: 0 var(--as-space-2);
+    border: 1px solid var(--as-border-control);
+    border-radius: var(--as-radius-sm);
+    background-color: var(--as-surface);
+    color: var(--as-ink);
+    font-size: 12px;
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+    transition: background-color var(--as-dur-short) var(--as-ease-out),
+        border-color var(--as-dur-short) var(--as-ease-out);
+}
+.as-input:focus-visible,
+.as-select:focus-visible {
+    outline-color: var(--as-focus);
+    border-color: var(--as-focus);
+}
+.as-input:disabled,
+.as-select:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    background-color: var(--as-surface-subtle);
+}
+@media (hover: hover) {
+    .as-input:hover:not(:disabled),
+    .as-select:hover:not(:disabled) {
+        background-color: var(--as-surface-subtle);
+    }
+}
+.as-input--narrow {
+    width: 84px;
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+}
+.as-checkbox-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--as-space-2);
+    font-size: 12px;
+    color: var(--as-ink-muted);
+    cursor: pointer;
+}
+.as-checkbox {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--as-primary);
+    cursor: pointer;
+}
+.as-checkbox:focus-visible {
+    outline: 2px solid var(--as-focus);
+    outline-offset: 2px;
+}
+
+/* Grids and rows */
+.as-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--as-space-2);
+}
+.as-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--as-space-2);
+}
+.as-grid-preview-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 0.8fr);
+    gap: var(--as-space-2);
+    margin-top: var(--as-space-3);
+}
+.as-row {
+    display: flex;
+    align-items: center;
+    gap: var(--as-space-2);
+}
+.as-row--between {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--as-space-2);
+}
+.as-row--wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--as-space-2);
+}
+.as-mt-2 { margin-top: var(--as-space-2); }
+.as-mt-3 { margin-top: var(--as-space-3); }
+.as-mb-2 { margin-bottom: var(--as-space-2); }
+.as-flex-1 { flex: 1 1 0; min-width: 0; }
+.as-tabular { font-variant-numeric: tabular-nums; }
+
+/* Stepper value readout */
+.as-stepper-value {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 96px;
+    height: 32px;
+    padding: 0 var(--as-space-2);
+    border: 1px solid var(--as-border);
+    border-radius: var(--as-radius-sm);
+    background-color: var(--as-surface-subtle);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--as-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Semantic notice wells & capability pills */
+.as-well {
+    padding: var(--as-space-2) var(--as-space-3);
+    border-radius: var(--as-radius-sm);
+    background-color: var(--as-surface-subtle);
+    color: var(--as-ink-muted);
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: break-word;
+}
+.as-section--tinted > .as-well:not(.as-well--success):not(.as-well--danger):not(.as-well--warning):not(.as-well--info) {
+    background-color: var(--as-surface);
+    border: 1px solid var(--as-border);
+}
+.as-well--info {
+    background-color: var(--as-primary-soft);
+    color: var(--as-ink);
+}
+.as-well--success {
+    background-color: var(--as-success-soft);
+    color: var(--as-success-ink);
+}
+.as-well--warning {
+    background-color: var(--as-warning-soft);
+    color: var(--as-warning-soft-ink);
+}
+.as-well--danger {
+    background-color: var(--as-danger-soft);
+    color: var(--as-danger-soft-ink);
+}
+.as-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px var(--as-space-2);
+    border: 1px solid var(--as-idle-border);
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-idle-soft);
+    color: var(--as-idle-ink);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.as-pill[data-cap-state="available"] {
+    background-color: var(--as-success-soft);
+    border-color: var(--as-success-border);
+    color: var(--as-success-ink);
+}
+.as-pill[data-cap-state="unavailable"] {
+    background-color: var(--as-danger-soft);
+    border-color: var(--as-danger-border);
+    color: var(--as-danger-soft-ink);
+}
+
+/* Right-side floating workflow panels (review, progress, preview, fallback, proofread) */
+.as-review-panel {
+    top: 60px;
+    left: var(--as-space-2);
+    width: 312px;
+    max-width: calc(100% - var(--as-space-4));
+    padding: var(--as-space-4);
+}
+.as-float-panel {
+    right: var(--as-space-4);
+    top: 64px;
+    width: 368px;
+    max-width: calc(100% - var(--as-space-4));
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+    padding: var(--as-space-4);
+    z-index: 10012;
+}
+.as-float-panel--progress { z-index: 10014; }
+.as-float-panel--fallback {
+    z-index: 10015;
+    border-color: var(--as-danger-border);
+}
+.as-float-panel--warning {
+    z-index: 10016;
+    border-color: var(--as-warning-border);
+}
+.as-panel-heading {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--as-ink);
+    margin-bottom: var(--as-space-2);
+}
+.as-panel-heading--primary { color: var(--as-primary-soft-ink); }
+.as-panel-heading--danger { color: var(--as-danger-soft-ink); }
+.as-panel-heading--warning { color: var(--as-warning-soft-ink); }
+
+/* GPU-composited progress bar (zero width layout reflow) */
+.as-progress-track {
+    margin-top: var(--as-space-2);
+    height: 8px;
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-border);
+    overflow: hidden;
+}
+.as-progress-fill {
+    width: 100%;
+    height: 100%;
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-primary);
+    transform-origin: left center;
+    transform: scaleX(0.05);
+    transition: transform var(--as-dur-short) var(--as-ease-out);
+}
+.as-progress-list {
+    margin-top: var(--as-space-3);
+    max-height: 192px;
+    overflow-y: auto;
+    padding: var(--as-space-2) var(--as-space-3);
+    border-radius: var(--as-radius-sm);
+    background-color: var(--as-surface-subtle);
+    font-size: 12px;
+    line-height: 1.65;
+    color: var(--as-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: pre-line;
+}
+.as-elapsed {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--as-ink-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Page jump chips in multi-page preview */
+.as-tab-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 0 var(--as-space-2);
+    border: 1px solid var(--as-border-control);
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-surface);
+    color: var(--as-ink-muted);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+    transition: background-color var(--as-dur-short) var(--as-ease-out),
+        border-color var(--as-dur-short) var(--as-ease-out),
+        color var(--as-dur-short) var(--as-ease-out);
+}
+.as-tab-chip[data-active="true"] {
+    background-color: var(--as-primary-soft);
+    border-color: var(--as-primary);
+    color: var(--as-primary-soft-ink);
+}
+.as-tab-chip:focus-visible {
+    outline: 2px solid var(--as-focus);
+    outline-offset: 2px;
+}
+
+/* Modal dialogs & ledger table */
+.as-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10010;
+    background-color: var(--as-backdrop);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--as-space-4);
+}
+.as-backdrop--ledger {
+    z-index: 10020;
+}
+.as-modal {
+    width: 432px;
+    max-width: 100%;
+    background-color: var(--as-surface);
+    border-radius: var(--as-radius-lg);
+    padding: var(--as-space-5);
+    box-shadow: var(--as-shadow-modal);
+    color: var(--as-ink);
+}
+.as-modal--ledger {
+    width: min(880px, 100%);
+    max-height: 82dvh;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.as-ledger-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--as-space-4);
+    padding: var(--as-space-4) var(--as-space-5);
+    border-bottom: 1px solid var(--as-border);
+}
+.as-ledger-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--as-space-1) var(--as-space-3);
+    margin-top: var(--as-space-1);
+    font-size: 12px;
+    color: var(--as-ink-muted);
+    font-variant-numeric: tabular-nums;
+}
+.as-ledger-body {
+    padding: var(--as-space-3) var(--as-space-5) var(--as-space-4);
+    overflow: auto;
+}
+.as-ledger-empty {
+    padding: var(--as-space-5);
+    text-align: center;
+    color: var(--as-ink-muted);
+    font-size: 13px;
+}
+.as-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    color: var(--as-ink);
+}
+.as-table th {
+    padding: var(--as-space-2);
+    border-bottom: 1px solid var(--as-border);
+    background-color: var(--as-surface-subtle);
+    color: var(--as-ink);
+    font-weight: 700;
+    text-align: left;
+    white-space: nowrap;
+}
+.as-table td {
+    padding: var(--as-space-2);
+    border-bottom: 1px solid var(--as-border);
+    vertical-align: top;
+}
+.as-table-num {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.as-source-tag {
+    font-weight: 700;
+    white-space: nowrap;
+}
+.as-source-tag--ai { color: var(--as-success-ink); }
+.as-source-tag--anchor { color: var(--as-primary-soft-ink); }
+.as-source-tag--manual { color: var(--as-warning-soft-ink); }
+
+/* Draggable AI pre-stamp target overlay on PDF canvas */
+.as-stamp-overlay {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    z-index: 9998;
+    cursor: move;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+}
+.as-stamp-overlay--seal {
+    width: 112px;
+    height: 112px;
+    border-radius: 50%;
+    border: 2px dashed var(--as-preview-seal-ring);
+    background-color: var(--as-preview-seal-fill);
+    box-shadow: var(--as-preview-seal-halo);
+}
+.as-stamp-overlay--signature {
+    width: 144px;
+    height: 64px;
+    border-radius: var(--as-radius-lg);
+    border: 2px dashed var(--as-preview-sig-ring);
+    background-color: var(--as-preview-sig-fill);
+    box-shadow: var(--as-preview-sig-halo);
+}
+.as-stamp-inner {
+    width: calc(100% - 16px);
+    height: calc(100% - 16px);
+    border-radius: inherit;
+    position: relative;
+    pointer-events: none;
+}
+.as-stamp-overlay--seal .as-stamp-inner {
+    border: 1px solid var(--as-preview-seal-ring);
+}
+.as-stamp-overlay--signature .as-stamp-inner {
+    border: 1px solid var(--as-preview-sig-ring);
+}
+.as-stamp-crosshair {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 10px;
+    height: 10px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    pointer-events: none;
+}
+.as-stamp-overlay--seal .as-stamp-crosshair {
+    background-color: var(--as-preview-seal-ring);
+}
+.as-stamp-overlay--signature .as-stamp-crosshair {
+    background-color: var(--as-preview-sig-ring);
+}
+.as-stamp-crosshair::before,
+.as-stamp-crosshair::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    background-color: inherit;
+}
+.as-stamp-crosshair::before {
+    width: 22px;
+    height: 1.5px;
+}
+.as-stamp-crosshair::after {
+    width: 1.5px;
+    height: 22px;
+}
+.as-stamp-badge {
+    position: absolute;
+    left: 50%;
+    bottom: -12px;
+    transform: translateX(-50%);
+    padding: 2px var(--as-space-2);
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-preview-badge-bg);
+    border: 1px solid var(--as-border);
+    box-shadow: var(--as-shadow-dock);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.3;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.as-stamp-overlay--seal .as-stamp-badge {
+    border-color: var(--as-preview-seal-ring);
+    color: var(--as-danger-soft-ink);
+}
+.as-stamp-overlay--signature .as-stamp-badge {
+    border-color: var(--as-preview-sig-ring);
+    color: var(--as-primary-soft-ink);
+}
+
+/* Narrow viewport protection */
+@media (max-width: 760px) {
+    .as-status {
+        max-width: 100%;
+    }
+    .as-float-panel {
+        right: var(--as-space-2);
+        top: 64px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-theme="autosign"] .as-btn,
+    [data-theme="autosign"] .as-close-btn,
+    [data-theme="autosign"] .as-input,
+    [data-theme="autosign"] .as-select,
+    [data-theme="autosign"] .as-tab-chip,
+    [data-theme="autosign"] .as-progress-fill {
+        transition: none;
+    }
+    [data-theme="autosign"] .as-btn:active:not(:disabled),
+    [data-theme="autosign"] .as-close-btn:active {
+        transform: none;
+    }
+}
+`;
+
+    function ensureAutoSignStyles() {
+        if (typeof document === 'undefined') return;
+        if (document.querySelector('style[data-auto-sign-styles]')) return;
+        const styleEl = document.createElement('style');
+        styleEl.setAttribute('data-auto-sign-styles', 'true');
+        styleEl.textContent = AUTO_SIGN_UI_STYLES;
+        const container = document.head || document.documentElement || document.body;
+        if (container) container.appendChild(styleEl);
+    }
+
     function getControlToolbar() {
+        ensureAutoSignStyles();
         let toolbar = document.querySelector('div[data-auto-sign-toolbar]');
         if (toolbar) {
             return toolbar;
@@ -187,14 +1120,10 @@
 
         toolbar = document.createElement('div');
         toolbar.setAttribute('data-auto-sign-toolbar', 'true');
-        toolbar.style.position = 'fixed';
-        toolbar.style.top = '10px';
-        toolbar.style.left = '10px';
-        toolbar.style.zIndex = '9999';
+        toolbar.setAttribute('data-theme', 'autosign');
+        toolbar.className = 'as-toolbar';
         toolbar.style.display = 'flex';
-        toolbar.style.alignItems = 'center';
         toolbar.style.gap = '8px';
-        toolbar.style.pointerEvents = 'auto';
         document.body.appendChild(toolbar);
         return toolbar;
     }
@@ -202,6 +1131,7 @@
     // 创建控制按钮
     let statusBadge = null;
     function createControlButton() {
+        ensureAutoSignStyles();
         // 检查是否已存在按钮
         let existingButton = document.querySelector('button[data-auto-sign-control]');
         if (existingButton) {
@@ -209,24 +1139,11 @@
         }
 
         const button = document.createElement('button');
+        button.type = 'button';
         button.setAttribute('data-auto-sign-control', 'true');
         const isRunning = isAutoSignRunningState();
         button.innerHTML = isRunning ? '停止运行' : '运行';
-        button.style.padding = '8px 16px';
-        button.style.cursor = 'pointer';
-        button.style.backgroundColor = '#409EFF';
-        button.style.color = 'white';
-        button.style.border = 'none';
-        button.style.borderRadius = '4px';
-        button.style.fontSize = '14px';
-        button.style.fontWeight = 'bold';
-        
-        button.onmouseover = function() {
-            this.style.backgroundColor = '#66b1ff';
-        };
-        button.onmouseout = function() {
-            this.style.backgroundColor = '#409EFF';
-        };
+        button.className = isRunning ? 'as-btn as-btn--danger-solid' : 'as-btn as-btn--primary';
 
         // 修改点击事件处理
         button.onclick = function() {
@@ -260,25 +1177,17 @@
             statusBadge = document.createElement('span');
             statusBadge.setAttribute('data-auto-sign-status', 'true');
             statusBadge.setAttribute('data-auto-sign-status-type', 'idle');
-            statusBadge.style.display = 'inline-flex';
-            statusBadge.style.alignItems = 'center';
-            statusBadge.style.gap = '6px';
-            statusBadge.style.padding = '6px 10px';
-            statusBadge.style.borderRadius = '999px';
-            statusBadge.style.fontSize = '12px';
-            statusBadge.style.fontWeight = '600';
+            statusBadge.setAttribute('role', 'status');
+            statusBadge.setAttribute('aria-live', 'polite');
+            statusBadge.className = 'as-status';
             statusBadge.style.whiteSpace = 'normal';
-            statusBadge.style.maxWidth = 'min(460px, calc(100vw - 220px))';
-            statusBadge.style.lineHeight = '1.4';
             const statusDot = document.createElement('span');
             statusDot.setAttribute('data-auto-sign-status-dot', 'true');
-            statusDot.style.width = '7px';
-            statusDot.style.height = '7px';
-            statusDot.style.borderRadius = '999px';
-            statusDot.style.flex = '0 0 auto';
+            statusDot.setAttribute('aria-hidden', 'true');
+            statusDot.className = 'as-status-dot';
             const statusText = document.createElement('span');
             statusText.setAttribute('data-auto-sign-status-text', 'true');
-            statusText.style.overflowWrap = 'anywhere';
+            statusText.className = 'as-status-text';
             statusText.innerText = '就绪';
             statusBadge.appendChild(statusDot);
             statusBadge.appendChild(statusText);
@@ -607,6 +1516,7 @@
     }
 
     function openPositionTemplateReview(template, options = {}) {
+        ensureAutoSignStyles();
         const normalized = normalizePositionTemplate(template);
         if (!normalized) {
             setStatus('模板数据无效，请重新学习', 'error');
@@ -616,46 +1526,25 @@
 
         const review = document.createElement('div');
         review.setAttribute('data-auto-sign-template-review', 'true');
-        review.style.position = 'fixed';
-        review.style.top = '54px';
-        review.style.left = '10px';
-        review.style.zIndex = '10001';
-        review.style.width = '300px';
-        review.style.padding = '14px';
-        review.style.backgroundColor = '#fff';
-        review.style.border = '1px solid #dcdfe6';
-        review.style.borderRadius = '8px';
-        review.style.boxShadow = '0 12px 28px rgba(31,45,61,0.2)';
-        review.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-        review.style.fontSize = '13px';
-        review.style.color = '#303133';
+        review.setAttribute('data-theme', 'autosign');
+        review.setAttribute('role', 'dialog');
+        review.setAttribute('aria-label', options.learning ? '确认位置模板' : '修改模板名称');
+        review.className = 'as-panel as-review-panel';
 
         const title = document.createElement('div');
         title.innerText = options.learning ? '确认位置模板' : '修改模板名称';
-        title.style.fontWeight = '700';
-        title.style.fontSize = '14px';
-        title.style.marginBottom = '10px';
+        title.className = 'as-panel-heading';
 
         const detected = document.createElement('div');
         if (options.learning && options.pageNumber && options.totalPages) {
             detected.innerText = `检测位置：第 ${options.pageNumber} / ${options.totalPages} 页`;
-            detected.style.marginBottom = '8px';
-            detected.style.padding = '7px 8px';
-            detected.style.borderRadius = '6px';
-            detected.style.backgroundColor = '#f5f7fa';
-            detected.style.color = '#606266';
+            detected.className = 'as-well as-mb-2 as-tabular';
         }
 
         const visualAnchorHint = document.createElement('div');
         if (options.learning) {
             visualAnchorHint.innerText = '已学习附近的表格画布特征。后续将自动寻找相同区域。';
-            visualAnchorHint.style.marginBottom = '8px';
-            visualAnchorHint.style.padding = '7px 8px';
-            visualAnchorHint.style.borderRadius = '6px';
-            visualAnchorHint.style.backgroundColor = '#f0f9eb';
-            visualAnchorHint.style.color = '#529b2e';
-            visualAnchorHint.style.fontSize = '12px';
-            visualAnchorHint.style.lineHeight = '1.45';
+            visualAnchorHint.className = 'as-well as-well--success as-mb-2';
         }
 
         const nameInput = document.createElement('input');
@@ -663,36 +1552,20 @@
         nameInput.maxLength = 40;
         nameInput.value = normalized.name;
         nameInput.placeholder = '模板名称';
-        nameInput.style.width = '100%';
-        nameInput.style.height = '32px';
-        nameInput.style.padding = '0 8px';
-        nameInput.style.border = '1px solid #dcdfe6';
-        nameInput.style.borderRadius = '6px';
-        nameInput.style.boxSizing = 'border-box';
+        nameInput.className = 'as-input';
 
         const help = document.createElement('div');
         help.innerText = options.learning
             ? '页码会由表格锚点自动定位，无需设置从头或从末页数。'
             : '修改名称不会改变已经学习的表格锚点和页面内落点。';
-        help.style.marginTop = '8px';
-        help.style.fontSize = '12px';
-        help.style.lineHeight = '1.45';
-        help.style.color = '#606266';
+        help.className = 'as-help';
 
         const actionRow = document.createElement('div');
-        actionRow.style.display = 'grid';
-        actionRow.style.gridTemplateColumns = '1fr 1fr';
-        actionRow.style.gap = '8px';
-        actionRow.style.marginTop = '10px';
+        actionRow.className = 'as-grid-2 as-mt-3';
         const confirmButton = document.createElement('button');
+        confirmButton.type = 'button';
         confirmButton.innerText = options.learning ? '确认保存' : '保存修改';
-        confirmButton.style.height = '32px';
-        confirmButton.style.border = 'none';
-        confirmButton.style.borderRadius = '6px';
-        confirmButton.style.backgroundColor = '#409EFF';
-        confirmButton.style.color = '#fff';
-        confirmButton.style.fontWeight = '700';
-        confirmButton.style.cursor = 'pointer';
+        confirmButton.className = 'as-btn as-btn--primary';
         confirmButton.onclick = () => {
             const name = nameInput.value.trim();
             if (!name) {
@@ -716,14 +1589,9 @@
         };
 
         const backButton = document.createElement('button');
+        backButton.type = 'button';
         backButton.innerText = options.learning ? '返回调整' : '取消';
-        backButton.style.height = '32px';
-        backButton.style.border = '1px solid #dcdfe6';
-        backButton.style.borderRadius = '6px';
-        backButton.style.backgroundColor = '#fff';
-        backButton.style.color = '#606266';
-        backButton.style.fontWeight = '700';
-        backButton.style.cursor = 'pointer';
+        backButton.className = 'as-btn as-btn--secondary';
         backButton.onclick = () => {
             removePositionTemplateReview();
             if (options.learning) {
@@ -813,34 +1681,24 @@
     }
 
     function createPositionTemplateLearningControls() {
+        ensureAutoSignStyles();
         removePositionTemplateLearningControls();
         const controls = document.createElement('div');
         controls.setAttribute('data-auto-sign-learning-controls', 'true');
-        controls.style.display = 'flex';
-        controls.style.gap = '6px';
+        controls.className = 'as-row';
 
         const saveButton = document.createElement('button');
+        saveButton.type = 'button';
         saveButton.setAttribute('data-auto-sign-learning-save', 'true');
         saveButton.innerText = '保存位置';
-        saveButton.style.padding = '8px 12px';
-        saveButton.style.border = 'none';
-        saveButton.style.borderRadius = '4px';
-        saveButton.style.backgroundColor = '#409EFF';
-        saveButton.style.color = '#fff';
-        saveButton.style.fontWeight = '700';
-        saveButton.style.cursor = 'pointer';
+        saveButton.className = 'as-btn as-btn--primary';
         saveButton.onclick = saveLearnedPositionTemplate;
 
         const cancelButton = document.createElement('button');
+        cancelButton.type = 'button';
         cancelButton.setAttribute('data-auto-sign-learning-cancel', 'true');
         cancelButton.innerText = '取消学习';
-        cancelButton.style.padding = '8px 12px';
-        cancelButton.style.border = '1px solid #dcdfe6';
-        cancelButton.style.borderRadius = '4px';
-        cancelButton.style.backgroundColor = '#fff';
-        cancelButton.style.color = '#606266';
-        cancelButton.style.fontWeight = '700';
-        cancelButton.style.cursor = 'pointer';
+        cancelButton.className = 'as-btn as-btn--secondary';
         cancelButton.onclick = () => cancelPositionTemplateLearning();
 
         controls.appendChild(saveButton);
@@ -1321,12 +2179,12 @@
     function getCapabilityStatusDisplay(capability) {
         const cap = capability || getEffectiveAiVisionCapability();
         if (cap.status === AI_VISION_CAPABILITY_STATUS.AVAILABLE && !cap.stale) {
-            return { label: '可用', bg: '#f0f9eb', border: '#b7eb8f', color: '#237804' };
+            return { state: 'available', wellClass: 'as-well as-well--success', label: '可用', bg: '#eefaf2', border: '#7ad99c', color: '#166534' };
         }
         if (cap.status === AI_VISION_CAPABILITY_STATUS.UNAVAILABLE) {
-            return { label: '不可用', bg: '#fff1f0', border: '#ffa39e', color: '#a8071a' };
+            return { state: 'unavailable', wellClass: 'as-well as-well--danger', label: '不可用', bg: '#fef2f2', border: '#e57373', color: '#991b1b' };
         }
-        return { label: '未配置', bg: '#f5f7fa', border: '#dcdfe6', color: '#606266' };
+        return { state: 'unconfigured', wellClass: 'as-well', label: '未配置', bg: '#f4f6fa', border: '#cbd5e1', color: '#334155' };
     }
 
     function createVisionProbeImageDataUrl() {
@@ -2525,89 +3383,93 @@
     }
 
     function openSignAuditLedgerModal() {
+        ensureAutoSignStyles();
         document.querySelector('div[data-auto-sign-ledger-modal]')?.remove();
         const records = getSignAuditLedger();
         const stats = getSignAuditLedgerStats(records);
 
         const backdrop = document.createElement('div');
         backdrop.setAttribute('data-auto-sign-ledger-modal', 'true');
-        backdrop.style.position = 'fixed';
-        backdrop.style.inset = '0';
-        backdrop.style.zIndex = '10020';
-        backdrop.style.backgroundColor = 'rgba(15, 23, 42, 0.45)';
-        backdrop.style.display = 'flex';
-        backdrop.style.alignItems = 'center';
-        backdrop.style.justifyContent = 'center';
-        backdrop.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+        backdrop.setAttribute('data-theme', 'autosign');
+        backdrop.className = 'as-backdrop as-backdrop--ledger';
 
         const modal = document.createElement('div');
-        modal.style.width = 'min(860px, 92vw)';
-        modal.style.maxHeight = '82vh';
-        modal.style.display = 'flex';
-        modal.style.flexDirection = 'column';
-        modal.style.backgroundColor = '#fff';
-        modal.style.borderRadius = '10px';
-        modal.style.boxShadow = '0 18px 42px rgba(15, 23, 42, 0.25)';
-        modal.style.overflow = 'hidden';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-label', '本地签章台账');
+        modal.className = 'as-modal as-modal--ledger';
+
+        const closeLedger = () => {
+            document.removeEventListener('keydown', onLedgerEsc, true);
+            backdrop.remove();
+        };
+        const onLedgerEsc = event => {
+            if (event.key === 'Escape') closeLedger();
+        };
 
         const header = document.createElement('div');
-        header.style.display = 'flex';
-        header.style.alignItems = 'center';
-        header.style.justifyContent = 'space-between';
-        header.style.padding = '14px 18px';
-        header.style.borderBottom = '1px solid #e4e7ed';
-        header.innerHTML = `<div><div style="font-size:15px;font-weight:700;color:#1f2d3d;">本地签章台账（AI 定位留痕）</div><div style="font-size:12px;color:#606266;margin-top:4px;">累计 ${stats.total} 条 · AI 成功 ${stats.aiSuccess} 条 · 锚点回退 ${stats.anchorFallback} 条 · 手动 ${stats.manualCount} 条 · AI 采纳率 ${stats.aiAdoptionRate}%</div></div>`;
+        header.className = 'as-ledger-header';
+        const headerInfo = document.createElement('div');
+        const heading = document.createElement('div');
+        heading.className = 'as-panel-heading';
+        heading.textContent = '本地签章台账（AI 定位留痕）';
+        const statsRow = document.createElement('div');
+        statsRow.className = 'as-ledger-stats';
+        [
+            `累计 ${stats.total} 条`,
+            `AI 成功 ${stats.aiSuccess} 条`,
+            `锚点回退 ${stats.anchorFallback} 条`,
+            `手动 ${stats.manualCount} 条`,
+            `AI 采纳率 ${stats.aiAdoptionRate}%`
+        ].forEach(label => {
+            const item = document.createElement('span');
+            item.textContent = label;
+            statsRow.appendChild(item);
+        });
+        headerInfo.appendChild(heading);
+        headerInfo.appendChild(statsRow);
 
         const headerActions = document.createElement('div');
-        headerActions.style.display = 'flex';
-        headerActions.style.gap = '8px';
+        headerActions.className = 'as-row';
 
         const exportBtn = document.createElement('button');
+        exportBtn.type = 'button';
         exportBtn.innerText = '导出 CSV';
-        exportBtn.style.padding = '6px 12px';
-        exportBtn.style.border = '1px solid #409EFF';
-        exportBtn.style.borderRadius = '6px';
-        exportBtn.style.backgroundColor = '#ecf5ff';
-        exportBtn.style.color = '#1677d2';
-        exportBtn.style.fontWeight = '600';
-        exportBtn.style.cursor = 'pointer';
+        exportBtn.className = 'as-btn as-btn--soft';
         exportBtn.onclick = exportSignAuditLedgerCsv;
 
         const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
         closeBtn.innerText = '关闭';
-        closeBtn.style.padding = '6px 12px';
-        closeBtn.style.border = '1px solid #dcdfe6';
-        closeBtn.style.borderRadius = '6px';
-        closeBtn.style.backgroundColor = '#fff';
-        closeBtn.style.color = '#303133';
-        closeBtn.style.cursor = 'pointer';
-        closeBtn.onclick = () => backdrop.remove();
+        closeBtn.className = 'as-btn as-btn--secondary';
+        closeBtn.onclick = closeLedger;
 
         headerActions.appendChild(exportBtn);
         headerActions.appendChild(closeBtn);
+        header.appendChild(headerInfo);
         header.appendChild(headerActions);
 
         const body = document.createElement('div');
-        body.style.padding = '12px 18px';
-        body.style.overflow = 'auto';
+        body.className = 'as-ledger-body';
 
         if (!records.length) {
-            body.innerHTML = '<div style="padding:32px;text-align:center;color:#909399;font-size:13px;">暂无勘察报告 AI 签章台账记录</div>';
+            const empty = document.createElement('div');
+            empty.className = 'as-ledger-empty';
+            empty.textContent = '暂无勘察报告 AI 签章台账记录';
+            body.appendChild(empty);
         } else {
             const table = document.createElement('table');
-            table.style.width = '100%';
-            table.style.borderCollapse = 'collapse';
-            table.style.fontSize = '12px';
+            table.className = 'as-table';
             table.innerHTML = `
                 <thead>
-                    <tr style="background:#f5f7fa;color:#303133;text-align:left;">
-                        <th style="padding:8px;border:1px solid #ebeef5;">时间</th>
-                        <th style="padding:8px;border:1px solid #ebeef5;">文件名</th>
-                        <th style="padding:8px;border:1px solid #ebeef5;">角色 / 类型</th>
-                        <th style="padding:8px;border:1px solid #ebeef5;">模型名</th>
-                        <th style="padding:8px;border:1px solid #ebeef5;">置信度</th>
-                        <th style="padding:8px;border:1px solid #ebeef5;">最终来源</th>
-                        <th style="padding:8px;border:1px solid #ebeef5;">页码与依据/说明</th>
+                    <tr>
+                        <th>时间</th>
+                        <th>文件名</th>
+                        <th>角色 / 类型</th>
+                        <th>模型名</th>
+                        <th>置信度</th>
+                        <th>最终来源</th>
+                        <th>页码与依据/说明</th>
                     </tr>
                 </thead>
                 <tbody></tbody>
@@ -2615,9 +3477,11 @@
             const tbody = table.querySelector('tbody');
             records.slice(0, 100).forEach(item => {
                 const tr = document.createElement('tr');
-                const sourceColor = item.finalSource === LEDGER_FINAL_SOURCES.AI
-                    ? '#237804'
-                    : item.finalSource === LEDGER_FINAL_SOURCES.ANCHOR ? '#1677d2' : '#ad6800';
+                const sourceClass = item.finalSource === LEDGER_FINAL_SOURCES.AI
+                    ? 'as-source-tag as-source-tag--ai'
+                    : item.finalSource === LEDGER_FINAL_SOURCES.ANCHOR
+                        ? 'as-source-tag as-source-tag--anchor'
+                        : 'as-source-tag as-source-tag--manual';
                 const roleTypeText = `${item.signingRole || DEFAULT_AI_VISION_SIGNING_ROLE}${item.slotType ? ` / ${item.slotType}` : ''}`;
                 const pagePrefix = item.position?.pageNumber ? `[第${item.position.pageNumber}页] ` : '';
                 const cells = [
@@ -2631,12 +3495,10 @@
                 ];
                 cells.forEach((cellVal, idx) => {
                     const td = document.createElement('td');
-                    td.style.padding = '7px 8px';
-                    td.style.border = '1px solid #ebeef5';
-                    td.style.verticalAlign = 'top';
-                    if (idx === 5) {
-                        td.style.fontWeight = '700';
-                        td.style.color = sourceColor;
+                    if (idx === 0 || idx === 4) {
+                        td.className = 'as-table-num';
+                    } else if (idx === 5) {
+                        td.className = sourceClass;
                     }
                     td.textContent = String(cellVal || '');
                     tr.appendChild(td);
@@ -2650,12 +3512,15 @@
         modal.appendChild(body);
         backdrop.appendChild(modal);
         backdrop.onclick = event => {
-            if (event.target === backdrop) backdrop.remove();
+            if (event.target === backdrop) closeLedger();
         };
+        document.addEventListener('keydown', onLedgerEsc, true);
         document.body.appendChild(backdrop);
+        closeBtn.focus();
     }
 
     function showSurveyReportPromptDialog(detection, capability) {
+        ensureAutoSignStyles();
         removeSurveyUiOverlays(true);
         const capDisplay = getCapabilityStatusDisplay(capability);
         const currentRemember = getSurveyPromptRememberChoice();
@@ -2665,63 +3530,36 @@
 
             const backdrop = document.createElement('div');
             backdrop.setAttribute('data-auto-sign-survey-prompt', 'true');
-            backdrop.style.position = 'fixed';
-            backdrop.style.inset = '0';
-            backdrop.style.zIndex = '10010';
-            backdrop.style.backgroundColor = 'rgba(15, 23, 42, 0.42)';
-            backdrop.style.display = 'flex';
-            backdrop.style.alignItems = 'center';
-            backdrop.style.justifyContent = 'center';
-            backdrop.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+            backdrop.setAttribute('data-theme', 'autosign');
+            backdrop.className = 'as-backdrop';
 
             const card = document.createElement('div');
-            card.style.width = '420px';
-            card.style.maxWidth = '92vw';
-            card.style.backgroundColor = '#fff';
-            card.style.borderRadius = '10px';
-            card.style.padding = '18px 20px';
-            card.style.boxShadow = '0 18px 40px rgba(15, 23, 42, 0.25)';
-            card.style.color = '#303133';
+            card.setAttribute('role', 'dialog');
+            card.setAttribute('aria-modal', 'true');
+            card.setAttribute('aria-label', '检测到疑似勘察报告');
+            card.className = 'as-modal';
 
             const title = document.createElement('div');
-            title.style.fontSize = '15px';
-            title.style.fontWeight = '700';
-            title.style.marginBottom = '10px';
+            title.className = 'as-panel-heading';
             title.innerText = '检测到疑似勘察报告';
 
             const message = document.createElement('div');
-            message.style.fontSize = '13px';
-            message.style.lineHeight = '1.6';
-            message.style.color = '#303133';
             message.innerText = '检测到疑似勘察报告，是否调用 AI 视觉模型自动定位落章位置？';
 
             const metaBox = document.createElement('div');
-            metaBox.style.marginTop = '10px';
-            metaBox.style.padding = '9px 10px';
-            metaBox.style.borderRadius = '6px';
-            metaBox.style.backgroundColor = '#f5f7fa';
-            metaBox.style.fontSize = '12px';
-            metaBox.style.lineHeight = '1.55';
-            metaBox.style.color = '#606266';
+            metaBox.className = 'as-well as-mt-3';
 
             const fileLine = document.createElement('div');
             fileLine.textContent = `当前文件：${detection.fileName}（命中关键词「${detection.matchedKeyword}」）`;
             const roleLine = document.createElement('div');
-            roleLine.style.marginTop = '4px';
+            roleLine.className = 'as-mt-2';
             roleLine.textContent = `当前签署角色：${getAiVisionConfig().signingRole}（仅匹配本角色对应签署栏，不误签他方栏位）`;
             const capLine = document.createElement('div');
-            capLine.style.marginTop = '4px';
-            capLine.style.display = 'flex';
-            capLine.style.alignItems = 'center';
-            capLine.style.gap = '6px';
+            capLine.className = 'as-row as-row--wrap as-mt-2';
             const capPill = document.createElement('span');
             capPill.textContent = `视觉能力：${capDisplay.label}`;
-            capPill.style.padding = '1px 7px';
-            capPill.style.borderRadius = '999px';
-            capPill.style.fontWeight = '700';
-            capPill.style.backgroundColor = capDisplay.bg;
-            capPill.style.border = `1px solid ${capDisplay.border}`;
-            capPill.style.color = capDisplay.color;
+            capPill.className = 'as-pill';
+            capPill.setAttribute('data-cap-state', capDisplay.state);
             const capModel = document.createElement('span');
             capModel.textContent = capability?.model ? `模型：${capability.model}` : '';
             capLine.appendChild(capPill);
@@ -2731,32 +3569,23 @@
             metaBox.appendChild(capLine);
             if (capability?.status !== AI_VISION_CAPABILITY_STATUS.AVAILABLE || capability?.stale) {
                 const warnNote = document.createElement('div');
-                warnNote.style.marginTop = '5px';
-                warnNote.style.color = '#a8071a';
+                warnNote.className = 'as-well as-well--danger as-mt-2';
                 warnNote.textContent = `说明：${capability?.reason || '视觉能力尚未确认可用，如选 AI 定位将触发安全回退'}`;
                 metaBox.appendChild(warnNote);
             }
 
             const rememberLabel = document.createElement('label');
-            rememberLabel.style.display = 'flex';
-            rememberLabel.style.alignItems = 'center';
-            rememberLabel.style.gap = '6px';
-            rememberLabel.style.marginTop = '12px';
-            rememberLabel.style.fontSize = '12px';
-            rememberLabel.style.color = '#606266';
-            rememberLabel.style.cursor = 'pointer';
+            rememberLabel.className = 'as-checkbox-label as-mt-3';
             const rememberCheckbox = document.createElement('input');
             rememberCheckbox.type = 'checkbox';
             rememberCheckbox.checked = currentRemember;
+            rememberCheckbox.className = 'as-checkbox';
             rememberCheckbox.setAttribute('data-auto-sign-survey-remember-checkbox', 'true');
             rememberLabel.appendChild(rememberCheckbox);
             rememberLabel.appendChild(document.createTextNode('记住我的选择（下次遇到勘察报告自动沿用，可在设置页修改）'));
 
             const actions = document.createElement('div');
-            actions.style.display = 'grid';
-            actions.style.gridTemplateColumns = '1fr 1fr 1fr';
-            actions.style.gap = '8px';
-            actions.style.marginTop = '14px';
+            actions.className = 'as-grid-3 as-mt-3';
 
             const finish = choice => {
                 activeSurveyModalResolver = null;
@@ -2764,31 +3593,19 @@
                 resolve({ choice, rememberChoice: rememberCheckbox.checked });
             };
 
-            const makeBtn = (text, choice, primaryStyle) => {
+            const makeBtn = (text, choice, variantClass) => {
                 const btn = document.createElement('button');
+                btn.type = 'button';
                 btn.setAttribute('data-auto-sign-survey-choice', choice);
                 btn.innerText = text;
-                btn.style.height = '34px';
-                btn.style.borderRadius = '6px';
-                btn.style.fontSize = '12px';
-                btn.style.fontWeight = '700';
-                btn.style.cursor = 'pointer';
-                if (primaryStyle) {
-                    btn.style.border = 'none';
-                    btn.style.backgroundColor = '#409EFF';
-                    btn.style.color = '#fff';
-                } else {
-                    btn.style.border = '1px solid #dcdfe6';
-                    btn.style.backgroundColor = '#fff';
-                    btn.style.color = '#303133';
-                }
+                btn.className = `as-btn ${variantClass}`;
                 btn.onclick = () => finish(choice);
                 return btn;
             };
 
-            actions.appendChild(makeBtn('使用 AI 定位', SURVEY_PROMPT_CHOICES.AI, true));
-            actions.appendChild(makeBtn('手动定位', SURVEY_PROMPT_CHOICES.MANUAL, false));
-            actions.appendChild(makeBtn('本次不再提示', SURVEY_PROMPT_CHOICES.DISMISS, false));
+            actions.appendChild(makeBtn('使用 AI 定位', SURVEY_PROMPT_CHOICES.AI, 'as-btn--primary'));
+            actions.appendChild(makeBtn('手动定位', SURVEY_PROMPT_CHOICES.MANUAL, 'as-btn--secondary'));
+            actions.appendChild(makeBtn('本次不再提示', SURVEY_PROMPT_CHOICES.DISMISS, 'as-btn--ghost'));
 
             card.appendChild(title);
             card.appendChild(message);
@@ -2801,6 +3618,7 @@
     }
 
     function showAiStampPreviewOverlay(previewContext) {
+        if (typeof ensureAutoSignStyles === 'function') ensureAutoSignStyles();
         removeSurveyUiOverlays(true);
         const {
             canvas,
@@ -2837,49 +3655,26 @@
             const overlay = document.createElement('div');
             overlay.setAttribute('data-auto-sign-ai-preview-overlay', 'true');
             overlay.setAttribute('data-auto-sign-preview-slot-type', slotType || AI_VISION_SLOT_TYPES.SEAL);
-            overlay.style.position = 'absolute';
-            overlay.style.width = isSignatureSlot ? '138px' : '112px';
-            overlay.style.height = isSignatureSlot ? '62px' : '112px';
-            overlay.style.transform = 'translate(-50%, -50%)';
-            overlay.style.borderRadius = isSignatureSlot ? '10px' : '50%';
-            overlay.style.border = isSignatureSlot ? '2.5px dashed #1677d2' : '2.5px dashed #dc2626';
-            overlay.style.backgroundColor = isSignatureSlot ? 'rgba(22, 119, 210, 0.16)' : 'rgba(220, 38, 38, 0.18)';
-            overlay.style.boxShadow = isSignatureSlot ? '0 0 0 4px rgba(22, 119, 210, 0.10)' : '0 0 0 4px rgba(220, 38, 38, 0.10)';
-            overlay.style.zIndex = '9998';
-            overlay.style.cursor = 'move';
-            overlay.style.userSelect = 'none';
-            overlay.style.display = 'flex';
-            overlay.style.flexDirection = 'column';
-            overlay.style.alignItems = 'center';
-            overlay.style.justifyContent = 'center';
-            overlay.style.pointerEvents = 'auto';
+            overlay.setAttribute('data-theme', 'autosign');
+            overlay.className = isSignatureSlot
+                ? 'as-stamp-overlay as-stamp-overlay--signature'
+                : 'as-stamp-overlay as-stamp-overlay--seal';
 
             const innerRing = document.createElement('div');
-            innerRing.style.width = isSignatureSlot ? '122px' : '88px';
-            innerRing.style.height = isSignatureSlot ? '46px' : '88px';
-            innerRing.style.borderRadius = isSignatureSlot ? '6px' : '50%';
-            innerRing.style.border = isSignatureSlot ? '1.5px solid rgba(22, 119, 210, 0.6)' : '1.5px solid rgba(220, 38, 38, 0.65)';
-            innerRing.style.display = 'flex';
-            innerRing.style.flexDirection = 'column';
-            innerRing.style.alignItems = 'center';
-            innerRing.style.justifyContent = 'center';
-            innerRing.style.color = isSignatureSlot ? '#1677d2' : '#b91c1c';
-            innerRing.style.fontWeight = '700';
-            innerRing.style.fontSize = '11px';
-            innerRing.style.textAlign = 'center';
-            innerRing.innerHTML = isSignatureSlot
-                ? `<div style="font-size:12px;">AI 预签名 (signature)</div><div style="font-size:10px;opacity:0.85;">${signingRole || DEFAULT_AI_VISION_SIGNING_ROLE} · 待确认</div>`
-                : `<div style="font-size:16px;line-height:1;">★</div><div style="margin-top:2px;">AI 预落章</div><div style="font-size:10px;opacity:0.85;">${signingRole || DEFAULT_AI_VISION_SIGNING_ROLE} · seal</div>`;
+            innerRing.className = 'as-stamp-inner';
             overlay.appendChild(innerRing);
 
             const crosshair = document.createElement('div');
-            crosshair.style.position = 'absolute';
-            crosshair.style.width = '10px';
-            crosshair.style.height = '10px';
-            crosshair.style.borderRadius = '50%';
-            crosshair.style.backgroundColor = isSignatureSlot ? '#1677d2' : '#dc2626';
-            crosshair.style.opacity = '0.75';
+            crosshair.className = 'as-stamp-crosshair';
+            crosshair.setAttribute('aria-hidden', 'true');
             overlay.appendChild(crosshair);
+
+            const badge = document.createElement('div');
+            badge.className = 'as-stamp-badge';
+            badge.textContent = isSignatureSlot
+                ? `AI 预签名（${signingRole || DEFAULT_AI_VISION_SIGNING_ROLE}）`
+                : `AI 预落章（${signingRole || DEFAULT_AI_VISION_SIGNING_ROLE}）`;
+            overlay.appendChild(badge);
 
             const positionOverlay = () => {
                 const canvasRect = canvas.getBoundingClientRect();
@@ -2894,34 +3689,16 @@
 
             const panel = document.createElement('div');
             panel.setAttribute('data-auto-sign-ai-preview-panel', 'true');
-            panel.style.position = 'fixed';
-            panel.style.right = '20px';
-            panel.style.top = '64px';
-            panel.style.zIndex = '10012';
-            panel.style.width = '360px';
-            panel.style.maxWidth = '92vw';
-            panel.style.padding = '14px 16px';
-            panel.style.backgroundColor = '#fff';
-            panel.style.border = '1px solid #b3d8ff';
-            panel.style.borderRadius = '10px';
-            panel.style.boxShadow = '0 14px 34px rgba(15, 23, 42, 0.22)';
-            panel.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-            panel.style.fontSize = '12px';
-            panel.style.color = '#303133';
+            panel.setAttribute('data-theme', 'autosign');
+            panel.className = 'as-panel as-float-panel';
 
             const panelTitle = document.createElement('div');
-            panelTitle.style.fontSize = '14px';
-            panelTitle.style.fontWeight = '700';
-            panelTitle.style.color = '#1677d2';
-            panelTitle.style.marginBottom = '8px';
+            panelTitle.className = 'as-panel-heading as-panel-heading--primary';
             panelTitle.innerText = sourceLabel || 'AI 视觉定位落章前预览（请确认）';
 
             const coordLine = document.createElement('div');
             coordLine.setAttribute('data-auto-sign-ai-preview-coords', 'true');
-            coordLine.style.padding = '7px 9px';
-            coordLine.style.borderRadius = '6px';
-            coordLine.style.backgroundColor = '#f5f7fa';
-            coordLine.style.lineHeight = '1.55';
+            coordLine.className = 'as-well as-tabular';
             const updateCoordSummary = () => {
                 const confText = Number.isFinite(confidence) ? `${Math.round(confidence * 100)}%` : '-';
                 const scaleText = scaleBase?.width && scaleBase?.height ? `（图像基准 ${scaleBase.width}×${scaleBase.height}）` : '';
@@ -2935,21 +3712,11 @@
             updateCoordSummary();
 
             const reasonBox = document.createElement('div');
-            reasonBox.style.marginTop = '8px';
-            reasonBox.style.padding = '7px 9px';
-            reasonBox.style.borderRadius = '6px';
-            reasonBox.style.backgroundColor = '#ecf5ff';
-            reasonBox.style.color = '#1f2d3d';
-            reasonBox.style.lineHeight = '1.5';
+            reasonBox.className = 'as-well as-well--info as-mt-2';
             reasonBox.innerText = `识别依据：${basis || reason || '模型已根据版面结构定位空白签署格'}`;
 
             const checkBox = document.createElement('div');
-            checkBox.style.marginTop = '8px';
-            checkBox.style.padding = '6px 9px';
-            checkBox.style.borderRadius = '6px';
-            checkBox.style.backgroundColor = '#f0f9eb';
-            checkBox.style.color = '#237804';
-            checkBox.style.lineHeight = '1.45';
+            checkBox.className = 'as-well as-well--success as-mt-2';
             checkBox.innerText = `${localCheck?.reason || '本地安全预检通过'}（可拖动半透明预览框微调位置）`;
 
             // 支持拖动半透明预览圈微调
@@ -2985,51 +3752,33 @@
             activeSurveyModalResolver = result => { cleanup(); resolve(result); };
 
             const btnRow = document.createElement('div');
-            btnRow.style.display = 'grid';
-            btnRow.style.gridTemplateColumns = '1.3fr 1fr 0.8fr';
-            btnRow.style.gap = '6px';
-            btnRow.style.marginTop = '12px';
+            btnRow.className = 'as-grid-preview-actions';
 
             const confirmBtn = document.createElement('button');
+            confirmBtn.type = 'button';
             confirmBtn.setAttribute('data-auto-sign-ai-preview-confirm', 'true');
             confirmBtn.innerText = '确认落章';
-            confirmBtn.style.height = '34px';
-            confirmBtn.style.border = 'none';
-            confirmBtn.style.borderRadius = '6px';
-            confirmBtn.style.backgroundColor = '#409EFF';
-            confirmBtn.style.color = '#fff';
-            confirmBtn.style.fontWeight = '700';
-            confirmBtn.style.cursor = 'pointer';
+            confirmBtn.className = 'as-btn as-btn--primary';
             confirmBtn.onclick = () => {
                 cleanup();
                 resolve({ confirmed: true, action: 'confirm', xNorm: currentXNorm, yNorm: currentYNorm });
             };
 
             const manualBtn = document.createElement('button');
+            manualBtn.type = 'button';
             manualBtn.setAttribute('data-auto-sign-ai-preview-manual', 'true');
             manualBtn.innerText = '改为手动';
-            manualBtn.style.height = '34px';
-            manualBtn.style.border = '1px solid #dcdfe6';
-            manualBtn.style.borderRadius = '6px';
-            manualBtn.style.backgroundColor = '#fff';
-            manualBtn.style.color = '#303133';
-            manualBtn.style.fontWeight = '600';
-            manualBtn.style.cursor = 'pointer';
+            manualBtn.className = 'as-btn as-btn--secondary';
             manualBtn.onclick = () => {
                 cleanup();
                 resolve({ confirmed: false, action: 'manual', xNorm: currentXNorm, yNorm: currentYNorm });
             };
 
             const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
             cancelBtn.setAttribute('data-auto-sign-ai-preview-cancel', 'true');
             cancelBtn.innerText = '取消';
-            cancelBtn.style.height = '34px';
-            cancelBtn.style.border = '1px solid #f56c6c';
-            cancelBtn.style.borderRadius = '6px';
-            cancelBtn.style.backgroundColor = '#fff';
-            cancelBtn.style.color = '#d93025';
-            cancelBtn.style.fontWeight = '600';
-            cancelBtn.style.cursor = 'pointer';
+            cancelBtn.className = 'as-btn as-btn--danger';
             cancelBtn.onclick = () => {
                 cleanup();
                 resolve({ confirmed: false, action: 'cancel', xNorm: currentXNorm, yNorm: currentYNorm });
@@ -3049,6 +3798,7 @@
     }
 
     function showSurveyFallbackPanel(fallbackInfo) {
+        if (typeof ensureAutoSignStyles === 'function') ensureAutoSignStyles();
         removeSurveyUiOverlays(true);
         return new Promise(resolve => {
             activeSurveyModalResolver = resolve;
@@ -3056,44 +3806,20 @@
             const panel = document.createElement('div');
             panel.setAttribute('data-auto-sign-ai-fallback-banner', 'true');
             panel.setAttribute('data-auto-sign-fallback-code', String(fallbackInfo.code || 'fallback'));
-            panel.style.position = 'fixed';
-            panel.style.right = '20px';
-            panel.style.top = '64px';
-            panel.style.zIndex = '10015';
-            panel.style.width = '370px';
-            panel.style.maxWidth = '92vw';
-            panel.style.padding = '16px';
-            panel.style.backgroundColor = '#fff';
-            panel.style.border = '1.5px solid #ffa39e';
-            panel.style.borderRadius = '10px';
-            panel.style.boxShadow = '0 14px 36px rgba(168, 7, 26, 0.16)';
-            panel.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-            panel.style.fontSize = '12px';
-            panel.style.color = '#303133';
+            panel.setAttribute('data-theme', 'autosign');
+            panel.className = 'as-panel as-float-panel as-float-panel--fallback';
 
             const title = document.createElement('div');
-            title.style.fontSize = '14px';
-            title.style.fontWeight = '700';
-            title.style.color = '#a8071a';
+            title.className = 'as-panel-heading as-panel-heading--danger';
             title.innerText = 'AI 视觉定位已安全中止（未自动落章）';
 
             const reasonBox = document.createElement('div');
             reasonBox.setAttribute('data-auto-sign-fallback-reason', 'true');
-            reasonBox.style.marginTop = '8px';
-            reasonBox.style.padding = '8px 10px';
-            reasonBox.style.borderRadius = '6px';
-            reasonBox.style.backgroundColor = '#fff1f0';
-            reasonBox.style.color = '#820014';
-            reasonBox.style.lineHeight = '1.55';
+            reasonBox.className = 'as-well as-well--danger';
             reasonBox.innerText = `回退原因：${fallbackInfo.reason}`;
 
             const detailBox = document.createElement('div');
-            detailBox.style.marginTop = '8px';
-            detailBox.style.padding = '7px 10px';
-            detailBox.style.borderRadius = '6px';
-            detailBox.style.backgroundColor = '#f5f7fa';
-            detailBox.style.color = '#606266';
-            detailBox.style.lineHeight = '1.5';
+            detailBox.className = 'as-well as-mt-2';
             detailBox.innerText = [
                 `文件：${fallbackInfo.fileName || '未知文件'}`,
                 `签署角色：${fallbackInfo.signingRole || DEFAULT_AI_VISION_SIGNING_ROLE} ｜ 模型：${fallbackInfo.modelName || DEFAULT_AI_VISION_MODEL}`,
@@ -3104,10 +3830,7 @@
             ].filter(Boolean).join('\n');
 
             const btnRow = document.createElement('div');
-            btnRow.style.display = 'flex';
-            btnRow.style.flexWrap = 'wrap';
-            btnRow.style.gap = '8px';
-            btnRow.style.marginTop = '12px';
+            btnRow.className = 'as-row as-row--wrap as-mt-3';
 
             const finish = action => {
                 activeSurveyModalResolver = null;
@@ -3117,44 +3840,26 @@
 
             if (fallbackInfo.anchorFallback?.available) {
                 const anchorBtn = document.createElement('button');
+                anchorBtn.type = 'button';
                 anchorBtn.setAttribute('data-auto-sign-fallback-use-anchor', 'true');
                 anchorBtn.innerText = '使用表格锚点预览落章';
-                anchorBtn.style.flex = '1 1 100%';
-                anchorBtn.style.height = '34px';
-                anchorBtn.style.border = 'none';
-                anchorBtn.style.borderRadius = '6px';
-                anchorBtn.style.backgroundColor = '#409EFF';
-                anchorBtn.style.color = '#fff';
-                anchorBtn.style.fontWeight = '700';
-                anchorBtn.style.cursor = 'pointer';
+                anchorBtn.className = 'as-btn as-btn--primary as-btn--full';
                 anchorBtn.onclick = () => finish('use_anchor');
                 btnRow.appendChild(anchorBtn);
             }
 
             const manualBtn = document.createElement('button');
+            manualBtn.type = 'button';
             manualBtn.setAttribute('data-auto-sign-fallback-manual', 'true');
             manualBtn.innerText = '切换为手动落章';
-            manualBtn.style.flex = '1';
-            manualBtn.style.height = '32px';
-            manualBtn.style.border = '1px solid #dcdfe6';
-            manualBtn.style.borderRadius = '6px';
-            manualBtn.style.backgroundColor = '#fff';
-            manualBtn.style.color = '#303133';
-            manualBtn.style.fontWeight = '600';
-            manualBtn.style.cursor = 'pointer';
+            manualBtn.className = 'as-btn as-btn--secondary as-flex-1';
             manualBtn.onclick = () => finish('manual');
 
             const settingsBtn = document.createElement('button');
+            settingsBtn.type = 'button';
             settingsBtn.setAttribute('data-auto-sign-fallback-open-settings', 'true');
             settingsBtn.innerText = '检查 AI 设置';
-            settingsBtn.style.flex = '1';
-            settingsBtn.style.height = '32px';
-            settingsBtn.style.border = '1px solid #409EFF';
-            settingsBtn.style.borderRadius = '6px';
-            settingsBtn.style.backgroundColor = '#ecf5ff';
-            settingsBtn.style.color = '#1677d2';
-            settingsBtn.style.fontWeight = '600';
-            settingsBtn.style.cursor = 'pointer';
+            settingsBtn.className = 'as-btn as-btn--soft as-flex-1';
             settingsBtn.onclick = () => {
                 finish('open_settings');
                 if (!document.querySelector('div[data-auto-sign-settings-panel]')) {
@@ -3257,45 +3962,25 @@
     }
 
     function showPostStampProofreadWarning(proofreadResult) {
+        if (typeof ensureAutoSignStyles === 'function') ensureAutoSignStyles();
         document.querySelector('div[data-auto-sign-proofread-warning]')?.remove();
         return new Promise(resolve => {
             activeSurveyModalResolver = resolve;
             const panel = document.createElement('div');
             panel.setAttribute('data-auto-sign-proofread-warning', 'true');
-            panel.style.position = 'fixed';
-            panel.style.right = '20px';
-            panel.style.top = '64px';
-            panel.style.zIndex = '10016';
-            panel.style.width = '360px';
-            panel.style.maxWidth = '92vw';
-            panel.style.padding = '16px';
-            panel.style.backgroundColor = '#fff';
-            panel.style.border = '1.5px solid #ffd591';
-            panel.style.borderRadius = '10px';
-            panel.style.boxShadow = '0 14px 36px rgba(173, 104, 0, 0.2)';
-            panel.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-            panel.style.fontSize = '12px';
+            panel.setAttribute('data-theme', 'autosign');
+            panel.className = 'as-panel as-float-panel as-float-panel--warning';
 
             const title = document.createElement('div');
-            title.style.fontSize = '14px';
-            title.style.fontWeight = '700';
-            title.style.color = '#ad6800';
+            title.className = 'as-panel-heading as-panel-heading--warning';
             title.innerText = '落章后视觉校对预警（未提交确认签署）';
 
             const list = document.createElement('div');
-            list.style.marginTop = '8px';
-            list.style.padding = '8px 10px';
-            list.style.borderRadius = '6px';
-            list.style.backgroundColor = '#fff7e6';
-            list.style.color = '#874d00';
-            list.style.lineHeight = '1.55';
+            list.className = 'as-well as-well--warning';
             list.innerText = proofreadResult.issues.map((item, idx) => `${idx + 1}. ${item}`).join('\n');
 
             const row = document.createElement('div');
-            row.style.display = 'grid';
-            row.style.gridTemplateColumns = '1fr 1fr';
-            row.style.gap = '8px';
-            row.style.marginTop = '12px';
+            row.className = 'as-grid-2 as-mt-3';
 
             const finish = proceed => {
                 activeSurveyModalResolver = null;
@@ -3304,27 +3989,17 @@
             };
 
             const pauseBtn = document.createElement('button');
+            pauseBtn.type = 'button';
             pauseBtn.setAttribute('data-auto-sign-proofread-pause', 'true');
             pauseBtn.innerText = '暂停人工调整';
-            pauseBtn.style.height = '32px';
-            pauseBtn.style.border = 'none';
-            pauseBtn.style.borderRadius = '6px';
-            pauseBtn.style.backgroundColor = '#faad14';
-            pauseBtn.style.color = '#fff';
-            pauseBtn.style.fontWeight = '700';
-            pauseBtn.style.cursor = 'pointer';
+            pauseBtn.className = 'as-btn as-btn--warning';
             pauseBtn.onclick = () => finish(false);
 
             const continueBtn = document.createElement('button');
+            continueBtn.type = 'button';
             continueBtn.setAttribute('data-auto-sign-proofread-continue', 'true');
             continueBtn.innerText = '确认无误继续签署';
-            continueBtn.style.height = '32px';
-            continueBtn.style.border = '1px solid #dcdfe6';
-            continueBtn.style.borderRadius = '6px';
-            continueBtn.style.backgroundColor = '#fff';
-            continueBtn.style.color = '#303133';
-            continueBtn.style.fontWeight = '600';
-            continueBtn.style.cursor = 'pointer';
+            continueBtn.className = 'as-btn as-btn--secondary';
             continueBtn.onclick = () => finish(true);
 
             row.appendChild(pauseBtn);
@@ -3337,6 +4012,7 @@
     }
 
     function createSurveyProgressPanel(pages, config, onCancel) {
+        if (typeof ensureAutoSignStyles === 'function') ensureAutoSignStyles();
         document.querySelector('div[data-auto-sign-ai-progress-panel]')?.remove();
         const startedAt = nowPerfMs();
         const total = pages.length;
@@ -3345,73 +4021,45 @@
 
         const panel = document.createElement('div');
         panel.setAttribute('data-auto-sign-ai-progress-panel', 'true');
-        panel.style.position = 'fixed';
-        panel.style.right = '20px';
-        panel.style.top = '64px';
-        panel.style.zIndex = '10014';
-        panel.style.width = '368px';
-        panel.style.maxWidth = '92vw';
-        panel.style.padding = '14px 16px';
-        panel.style.backgroundColor = '#fff';
-        panel.style.border = '1.5px solid #91caff';
-        panel.style.borderRadius = '10px';
-        panel.style.boxShadow = '0 14px 36px rgba(15, 23, 42, 0.22)';
-        panel.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-        panel.style.fontSize = '12px';
-        panel.style.color = '#303133';
+        panel.setAttribute('data-theme', 'autosign');
+        panel.className = 'as-panel as-float-panel as-float-panel--progress';
 
         const header = document.createElement('div');
-        header.style.display = 'flex';
-        header.style.alignItems = 'center';
-        header.style.justifyContent = 'space-between';
+        header.className = 'as-row--between';
         const title = document.createElement('div');
-        title.style.fontSize = '14px';
-        title.style.fontWeight = '700';
-        title.style.color = '#1677d2';
+        title.className = 'as-panel-heading as-panel-heading--primary';
+        title.style.marginBottom = '0';
         title.innerText = `AI 视觉定位中（角色：${config.signingRole}）`;
         const elapsedEl = document.createElement('span');
         elapsedEl.setAttribute('data-auto-sign-ai-progress-elapsed', 'true');
-        elapsedEl.style.fontSize = '11px';
-        elapsedEl.style.color = '#606266';
+        elapsedEl.className = 'as-elapsed';
         elapsedEl.innerText = '0.0s';
         header.appendChild(title);
         header.appendChild(elapsedEl);
 
         const summaryEl = document.createElement('div');
         summaryEl.setAttribute('data-auto-sign-ai-progress-summary', 'true');
-        summaryEl.style.marginTop = '8px';
+        summaryEl.className = 'as-mt-2 as-tabular';
         summaryEl.style.fontWeight = '600';
-        summaryEl.style.color = '#1f2d3d';
         summaryEl.innerText = `准备并行预渲染 ${total} 页截图...`;
 
         const barTrack = document.createElement('div');
-        barTrack.style.marginTop = '8px';
-        barTrack.style.height = '8px';
-        barTrack.style.borderRadius = '999px';
-        barTrack.style.backgroundColor = '#ebeef5';
-        barTrack.style.overflow = 'hidden';
+        barTrack.className = 'as-progress-track';
+        barTrack.setAttribute('role', 'progressbar');
+        barTrack.setAttribute('aria-valuemin', '0');
+        barTrack.setAttribute('aria-valuemax', '100');
+        barTrack.setAttribute('aria-valuenow', '5');
         const barFill = document.createElement('div');
-        barFill.style.height = '100%';
-        barFill.style.width = '5%';
-        barFill.style.backgroundColor = '#409EFF';
-        barFill.style.transition = 'width 0.2s ease';
+        barFill.className = 'as-progress-fill';
+        barFill.style.transform = 'scaleX(0.05)';
         barTrack.appendChild(barFill);
 
         const listEl = document.createElement('div');
         listEl.setAttribute('data-auto-sign-ai-progress-list', 'true');
-        listEl.style.marginTop = '10px';
-        listEl.style.maxHeight = '190px';
-        listEl.style.overflowY = 'auto';
-        listEl.style.padding = '6px 8px';
-        listEl.style.borderRadius = '6px';
-        listEl.style.backgroundColor = '#f5f7fa';
-        listEl.style.lineHeight = '1.65';
-        listEl.style.fontSize = '11px';
+        listEl.className = 'as-progress-list';
 
         const metaNote = document.createElement('div');
-        metaNote.style.marginTop = '8px';
-        metaNote.style.fontSize = '11px';
-        metaNote.style.color = '#606266';
+        metaNote.className = 'as-help as-tabular';
         const preset = getCaptureQualityPreset(config.captureQuality);
         metaNote.innerText = `档位：${preset.value === 'light' ? '轻量(≤1024px)' : '高清(≥1600px)'} ｜ 单页超时：${Math.round(config.timeoutMs / 1000)}s（超时不拖住后续页）`;
 
@@ -3419,15 +4067,7 @@
         cancelBtn.type = 'button';
         cancelBtn.setAttribute('data-auto-sign-ai-cancel-locate', 'true');
         cancelBtn.innerText = '取消本次 AI 定位';
-        cancelBtn.style.width = '100%';
-        cancelBtn.style.height = '32px';
-        cancelBtn.style.marginTop = '10px';
-        cancelBtn.style.border = '1px solid #f56c6c';
-        cancelBtn.style.borderRadius = '6px';
-        cancelBtn.style.backgroundColor = '#fff';
-        cancelBtn.style.color = '#d93025';
-        cancelBtn.style.fontWeight = '700';
-        cancelBtn.style.cursor = 'pointer';
+        cancelBtn.className = 'as-btn as-btn--danger as-btn--full as-mt-3';
         cancelBtn.onclick = () => {
             cancelBtn.disabled = true;
             cancelBtn.innerText = '正在取消（保留已定位页预览）...';
@@ -3466,7 +4106,8 @@
                 }
                 if (Number.isFinite(info.completedCount)) {
                     const pct = Math.max(5, Math.min(100, Math.round((info.completedCount / Math.max(1, total)) * 100)));
-                    barFill.style.width = `${pct}%`;
+                    barTrack.setAttribute('aria-valuenow', String(pct));
+                    barFill.style.transform = `scaleX(${(pct / 100).toFixed(4)})`;
                 }
                 elapsedEl.innerText = `${((nowPerfMs() - startedAt) / 1000).toFixed(1)}s`;
                 renderList();
@@ -3518,30 +4159,14 @@
             activeSurveyModalResolver = resolve;
             const dragCleanups = [];
 
+            if (typeof ensureAutoSignStyles === 'function') ensureAutoSignStyles();
             const panel = document.createElement('div');
             panel.setAttribute('data-auto-sign-ai-preview-panel', 'true');
-            panel.style.position = 'fixed';
-            panel.style.right = '20px';
-            panel.style.top = '64px';
-            panel.style.zIndex = '10012';
-            panel.style.width = '372px';
-            panel.style.maxWidth = '92vw';
-            panel.style.maxHeight = 'calc(100vh - 90px)';
-            panel.style.overflowY = 'auto';
-            panel.style.padding = '14px 16px';
-            panel.style.backgroundColor = '#fff';
-            panel.style.border = '1px solid #b3d8ff';
-            panel.style.borderRadius = '10px';
-            panel.style.boxShadow = '0 14px 34px rgba(15, 23, 42, 0.22)';
-            panel.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-            panel.style.fontSize = '12px';
-            panel.style.color = '#303133';
+            panel.setAttribute('data-theme', 'autosign');
+            panel.className = 'as-panel as-float-panel';
 
             const panelTitle = document.createElement('div');
-            panelTitle.style.fontSize = '14px';
-            panelTitle.style.fontWeight = '700';
-            panelTitle.style.color = '#1677d2';
-            panelTitle.style.marginBottom = '8px';
+            panelTitle.className = 'as-panel-heading as-panel-heading--primary';
             panelTitle.innerText = sourceLabel
                 || (itemsState.length > 1
                     ? `AI 视觉定位落章前预览（已命中 ${itemsState.length} 页，请确认）`
@@ -3549,26 +4174,13 @@
 
             const coordLine = document.createElement('div');
             coordLine.setAttribute('data-auto-sign-ai-preview-coords', 'true');
-            coordLine.style.padding = '7px 9px';
-            coordLine.style.borderRadius = '6px';
-            coordLine.style.backgroundColor = '#f5f7fa';
-            coordLine.style.lineHeight = '1.55';
+            coordLine.className = 'as-well as-tabular';
 
             const reasonBox = document.createElement('div');
-            reasonBox.style.marginTop = '8px';
-            reasonBox.style.padding = '7px 9px';
-            reasonBox.style.borderRadius = '6px';
-            reasonBox.style.backgroundColor = '#ecf5ff';
-            reasonBox.style.color = '#1f2d3d';
-            reasonBox.style.lineHeight = '1.5';
+            reasonBox.className = 'as-well as-well--info as-mt-2';
 
             const checkBox = document.createElement('div');
-            checkBox.style.marginTop = '8px';
-            checkBox.style.padding = '6px 9px';
-            checkBox.style.borderRadius = '6px';
-            checkBox.style.backgroundColor = '#f0f9eb';
-            checkBox.style.color = '#237804';
-            checkBox.style.lineHeight = '1.45';
+            checkBox.className = 'as-well as-well--success as-mt-2';
 
             const updateActiveSummary = () => {
                 const item = itemsState[activeItemIdx];
@@ -3600,49 +4212,26 @@
                 overlay.setAttribute('data-auto-sign-ai-preview-overlay', 'true');
                 overlay.setAttribute('data-auto-sign-preview-slot-type', slotType);
                 overlay.setAttribute('data-auto-sign-preview-page', String(pageNumber));
-                overlay.style.position = 'absolute';
-                overlay.style.width = isSignatureSlot ? '138px' : '112px';
-                overlay.style.height = isSignatureSlot ? '62px' : '112px';
-                overlay.style.transform = 'translate(-50%, -50%)';
-                overlay.style.borderRadius = isSignatureSlot ? '10px' : '50%';
-                overlay.style.border = isSignatureSlot ? '2.5px dashed #1677d2' : '2.5px dashed #dc2626';
-                overlay.style.backgroundColor = isSignatureSlot ? 'rgba(22, 119, 210, 0.16)' : 'rgba(220, 38, 38, 0.18)';
-                overlay.style.boxShadow = isSignatureSlot ? '0 0 0 4px rgba(22, 119, 210, 0.10)' : '0 0 0 4px rgba(220, 38, 38, 0.10)';
-                overlay.style.zIndex = '9998';
-                overlay.style.cursor = 'move';
-                overlay.style.userSelect = 'none';
-                overlay.style.display = 'flex';
-                overlay.style.flexDirection = 'column';
-                overlay.style.alignItems = 'center';
-                overlay.style.justifyContent = 'center';
-                overlay.style.pointerEvents = 'auto';
+                overlay.setAttribute('data-theme', 'autosign');
+                overlay.className = isSignatureSlot
+                    ? 'as-stamp-overlay as-stamp-overlay--signature'
+                    : 'as-stamp-overlay as-stamp-overlay--seal';
 
                 const innerRing = document.createElement('div');
-                innerRing.style.width = isSignatureSlot ? '122px' : '88px';
-                innerRing.style.height = isSignatureSlot ? '46px' : '88px';
-                innerRing.style.borderRadius = isSignatureSlot ? '6px' : '50%';
-                innerRing.style.border = isSignatureSlot ? '1.5px solid rgba(22, 119, 210, 0.6)' : '1.5px solid rgba(220, 38, 38, 0.65)';
-                innerRing.style.display = 'flex';
-                innerRing.style.flexDirection = 'column';
-                innerRing.style.alignItems = 'center';
-                innerRing.style.justifyContent = 'center';
-                innerRing.style.color = isSignatureSlot ? '#1677d2' : '#b91c1c';
-                innerRing.style.fontWeight = '700';
-                innerRing.style.fontSize = '11px';
-                innerRing.style.textAlign = 'center';
-                innerRing.innerHTML = isSignatureSlot
-                    ? `<div style="font-size:12px;">AI 预签名 (signature)</div><div style="font-size:10px;opacity:0.85;">第${pageNumber}页 · ${signingRole}</div>`
-                    : `<div style="font-size:16px;line-height:1;">★</div><div style="margin-top:2px;">AI 预落章</div><div style="font-size:10px;opacity:0.85;">第${pageNumber}页 · ${signingRole} · seal</div>`;
+                innerRing.className = 'as-stamp-inner';
                 overlay.appendChild(innerRing);
 
                 const crosshair = document.createElement('div');
-                crosshair.style.position = 'absolute';
-                crosshair.style.width = '10px';
-                crosshair.style.height = '10px';
-                crosshair.style.borderRadius = '50%';
-                crosshair.style.backgroundColor = isSignatureSlot ? '#1677d2' : '#dc2626';
-                crosshair.style.opacity = '0.75';
+                crosshair.className = 'as-stamp-crosshair';
+                crosshair.setAttribute('aria-hidden', 'true');
                 overlay.appendChild(crosshair);
+
+                const badge = document.createElement('div');
+                badge.className = 'as-stamp-badge';
+                badge.textContent = isSignatureSlot
+                    ? `AI 预签名 第${pageNumber}页（${signingRole}）`
+                    : `AI 预落章 第${pageNumber}页（${signingRole}）`;
+                overlay.appendChild(badge);
 
                 const positionOverlay = () => {
                     const canvasRect = canvas.getBoundingClientRect();
@@ -3691,28 +4280,19 @@
             if (itemsState.length > 1) {
                 const chipRow = document.createElement('div');
                 chipRow.setAttribute('data-auto-sign-ai-preview-page-tabs', 'true');
-                chipRow.style.display = 'flex';
-                chipRow.style.flexWrap = 'wrap';
-                chipRow.style.gap = '6px';
-                chipRow.style.marginBottom = '8px';
+                chipRow.className = 'as-row as-row--wrap as-mb-2';
                 itemsState.forEach((item, idx) => {
                     const chip = document.createElement('button');
                     chip.type = 'button';
-                    chip.innerText = `第${item.page.pageNumber}页 (${item.parsed.slotType} · ${Math.round(item.parsed.confidence * 100)}%)`;
-                    chip.style.padding = '3px 8px';
-                    chip.style.borderRadius = '999px';
-                    chip.style.fontSize = '11px';
-                    chip.style.fontWeight = '600';
-                    chip.style.cursor = 'pointer';
-                    chip.style.border = idx === 0 ? '1px solid #409EFF' : '1px solid #dcdfe6';
-                    chip.style.backgroundColor = idx === 0 ? '#ecf5ff' : '#fff';
-                    chip.style.color = idx === 0 ? '#1677d2' : '#606266';
+                    chip.className = 'as-tab-chip';
+                    chip.setAttribute('data-active', idx === 0 ? 'true' : 'false');
+                    chip.setAttribute('aria-pressed', idx === 0 ? 'true' : 'false');
+                    chip.innerText = `第${item.page.pageNumber}页 (${item.parsed.slotType} ${Math.round(item.parsed.confidence * 100)}%)`;
                     chip.onclick = () => {
                         activeItemIdx = idx;
                         Array.from(chipRow.children).forEach((btn, bIdx) => {
-                            btn.style.border = bIdx === idx ? '1px solid #409EFF' : '1px solid #dcdfe6';
-                            btn.style.backgroundColor = bIdx === idx ? '#ecf5ff' : '#fff';
-                            btn.style.color = bIdx === idx ? '#1677d2' : '#606266';
+                            btn.setAttribute('data-active', bIdx === idx ? 'true' : 'false');
+                            btn.setAttribute('aria-pressed', bIdx === idx ? 'true' : 'false');
                         });
                         try { item.page.canvasBox.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' }); } catch (e) {}
                         item.positionOverlay && item.positionOverlay();
@@ -3732,20 +4312,14 @@
             if (timedOutPages.length > 0 || (partialCancelled && cancelledPages.length > 0)) {
                 const warnBox = document.createElement('div');
                 warnBox.setAttribute('data-auto-sign-ai-preview-partial-warning', 'true');
-                warnBox.style.marginTop = '8px';
-                warnBox.style.padding = '7px 9px';
-                warnBox.style.borderRadius = '6px';
-                warnBox.style.backgroundColor = '#fff7e6';
-                warnBox.style.border = '1px solid #ffd591';
-                warnBox.style.color = '#ad6800';
-                warnBox.style.lineHeight = '1.5';
+                warnBox.className = 'as-well as-well--warning as-mt-2';
                 const lines = [];
                 timedOutPages.forEach(tp => {
-                    lines.push(`⚠ 第 ${tp.pageNumber} 页超时：该页未定位，请用手动/原锚点（不影响已定位页）`);
+                    lines.push(`注意：第 ${tp.pageNumber} 页超时，该页未定位，请用手动/原锚点（不影响已定位页）`);
                 });
                 if (partialCancelled && cancelledPages.length > 0) {
                     const nums = cancelledPages.map(cp => `第${cp.pageNumber}页`).join('、');
-                    lines.push(`ℹ 已取消本次 AI 定位：已定位的 ${itemsState.length} 页保留预览；未定位页（${nums}）不落章`);
+                    lines.push(`提示：已取消本次 AI 定位，已定位的 ${itemsState.length} 页保留预览；未定位页（${nums}）不落章`);
                 }
                 warnBox.innerText = lines.join('\n');
                 panel.appendChild(warnBox);
@@ -3759,21 +4333,13 @@
             activeSurveyModalResolver = result => { cleanup(); resolve(result); };
 
             const btnRow = document.createElement('div');
-            btnRow.style.display = 'grid';
-            btnRow.style.gridTemplateColumns = '1.4fr 1fr 0.8fr';
-            btnRow.style.gap = '6px';
-            btnRow.style.marginTop = '12px';
+            btnRow.className = 'as-grid-preview-actions';
 
             const confirmBtn = document.createElement('button');
+            confirmBtn.type = 'button';
             confirmBtn.setAttribute('data-auto-sign-ai-preview-confirm', 'true');
             confirmBtn.innerText = itemsState.length > 1 ? `确认落章（${itemsState.length} 处）` : '确认落章';
-            confirmBtn.style.height = '34px';
-            confirmBtn.style.border = 'none';
-            confirmBtn.style.borderRadius = '6px';
-            confirmBtn.style.backgroundColor = '#409EFF';
-            confirmBtn.style.color = '#fff';
-            confirmBtn.style.fontWeight = '700';
-            confirmBtn.style.cursor = 'pointer';
+            confirmBtn.className = 'as-btn as-btn--primary';
             confirmBtn.onclick = () => {
                 const tConfirmClickAt = nowPerfMs();
                 const confirmedItems = itemsState.map(item => ({
@@ -3786,30 +4352,20 @@
             };
 
             const manualBtn = document.createElement('button');
+            manualBtn.type = 'button';
             manualBtn.setAttribute('data-auto-sign-ai-preview-manual', 'true');
             manualBtn.innerText = '改为手动';
-            manualBtn.style.height = '34px';
-            manualBtn.style.border = '1px solid #dcdfe6';
-            manualBtn.style.borderRadius = '6px';
-            manualBtn.style.backgroundColor = '#fff';
-            manualBtn.style.color = '#303133';
-            manualBtn.style.fontWeight = '600';
-            manualBtn.style.cursor = 'pointer';
+            manualBtn.className = 'as-btn as-btn--secondary';
             manualBtn.onclick = () => {
                 cleanup();
                 resolve({ confirmed: false, action: 'manual', items: itemsState, tPreviewMountMs });
             };
 
             const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
             cancelBtn.setAttribute('data-auto-sign-ai-preview-cancel', 'true');
             cancelBtn.innerText = '取消';
-            cancelBtn.style.height = '34px';
-            cancelBtn.style.border = '1px solid #f56c6c';
-            cancelBtn.style.borderRadius = '6px';
-            cancelBtn.style.backgroundColor = '#fff';
-            cancelBtn.style.color = '#d93025';
-            cancelBtn.style.fontWeight = '600';
-            cancelBtn.style.cursor = 'pointer';
+            cancelBtn.className = 'as-btn as-btn--danger';
             cancelBtn.onclick = () => {
                 cleanup();
                 resolve({ confirmed: false, action: 'cancel', items: itemsState, tPreviewMountMs });
@@ -3821,8 +4377,7 @@
             panel.appendChild(btnRow);
             if (unresolvedPages.length > 0) {
                 const pendingNote = document.createElement('div');
-                pendingNote.style.marginTop = '8px';
-                pendingNote.style.color = '#ad6800';
+                pendingNote.className = 'as-well as-well--warning as-mt-2';
                 pendingNote.innerText = `尚有未完成页面：${unresolvedPages.map(page => `第${page.pageNumber}页（${page.summary || page.status}）`).join('；')}。确认后仅放置已定位页，不自动提交文件；请手动补齐后签署。`;
                 panel.appendChild(pendingNote);
             }
@@ -4772,25 +5327,11 @@
         }
 
         const settingsButton = document.createElement('button');
+        settingsButton.type = 'button';
         settingsButton.setAttribute('data-auto-sign-settings', 'true');
+        settingsButton.setAttribute('aria-expanded', 'false');
         settingsButton.innerHTML = '设置';
-        settingsButton.style.padding = '8px 12px';
-        settingsButton.style.cursor = 'pointer';
-        settingsButton.style.backgroundColor = '#67C23A';
-        settingsButton.style.color = 'white';
-        settingsButton.style.border = 'none';
-        settingsButton.style.borderRadius = '4px';
-        settingsButton.style.fontSize = '14px';
-        settingsButton.style.fontWeight = 'bold';
-
-        settingsButton.onmouseover = function() {
-            if (!isAutoSignRunningState()) {
-                this.style.backgroundColor = '#85ce61';
-            }
-        };
-        settingsButton.onmouseout = function() {
-            this.style.backgroundColor = isAutoSignRunningState() ? '#A0CFFF' : '#67C23A';
-        };
+        settingsButton.className = 'as-btn as-btn--secondary';
         settingsButton.onclick = function() {
             toggleSettingsPanel();
         };
@@ -4801,14 +5342,9 @@
     }
 
     function applySettingButtonStyle(button, active = false) {
-        button.style.height = '30px';
-        button.style.border = active ? '1px solid #409EFF' : '1px solid #dcdfe6';
-        button.style.borderRadius = '6px';
-        button.style.backgroundColor = active ? '#ecf5ff' : '#fff';
-        button.style.color = active ? '#1677d2' : '#303133';
-        button.style.fontSize = '12px';
-        button.style.fontWeight = active ? '600' : '500';
-        button.style.cursor = isAutoSignRunningState() ? 'not-allowed' : 'pointer';
+        button.className = 'as-btn as-btn--choice';
+        button.setAttribute('data-active', active ? 'true' : 'false');
+        button.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
 
     function updateSignPositionButtons() {
@@ -4816,7 +5352,6 @@
         document.querySelectorAll('button[data-auto-sign-position-option]').forEach(button => {
             applySettingButtonStyle(button, button.dataset.value === currentMode);
             button.disabled = isAutoSignRunningState();
-            button.style.opacity = button.disabled ? '0.55' : '1';
         });
     }
 
@@ -4825,7 +5360,6 @@
         document.querySelectorAll('button[data-auto-sign-placement-mode]').forEach(button => {
             applySettingButtonStyle(button, button.dataset.value === placementMode);
             button.disabled = isAutoSignRunningState();
-            button.style.opacity = button.disabled ? '0.55' : '1';
         });
         const fixedContent = document.querySelector('div[data-auto-sign-fixed-position-content]');
         const templateContent = document.querySelector('div[data-auto-sign-template-position-content]');
@@ -4843,29 +5377,10 @@
         updateSignPlacementControls();
         document.querySelectorAll('[data-auto-sign-template-control], [data-auto-sign-ai-control]').forEach(control => {
             control.disabled = running === true;
-            control.style.opacity = running ? '0.55' : '1';
-            control.style.cursor = running ? 'not-allowed' : (control.tagName === 'INPUT' || control.tagName === 'TEXTAREA' ? 'text' : 'pointer');
         });
-        if (queryIntervalDecrease) {
-            queryIntervalDecrease.disabled = running === true;
-            queryIntervalDecrease.style.opacity = running ? '0.55' : '1';
-            queryIntervalDecrease.style.cursor = running ? 'not-allowed' : 'pointer';
-        }
-        if (queryIntervalIncrease) {
-            queryIntervalIncrease.disabled = running === true;
-            queryIntervalIncrease.style.opacity = running ? '0.55' : '1';
-            queryIntervalIncrease.style.cursor = running ? 'not-allowed' : 'pointer';
-        }
-        if (nextFileTimeoutDecrease) {
-            nextFileTimeoutDecrease.disabled = running === true;
-            nextFileTimeoutDecrease.style.opacity = running ? '0.55' : '1';
-            nextFileTimeoutDecrease.style.cursor = running ? 'not-allowed' : 'pointer';
-        }
-        if (nextFileTimeoutIncrease) {
-            nextFileTimeoutIncrease.disabled = running === true;
-            nextFileTimeoutIncrease.style.opacity = running ? '0.55' : '1';
-            nextFileTimeoutIncrease.style.cursor = running ? 'not-allowed' : 'pointer';
-        }
+        [queryIntervalDecrease, queryIntervalIncrease, nextFileTimeoutDecrease, nextFileTimeoutIncrease].forEach(btn => {
+            if (btn) btn.disabled = running === true;
+        });
         if (disabledHint) {
             disabledHint.style.display = running ? 'block' : 'none';
         }
@@ -4875,6 +5390,11 @@
         const panel = document.querySelector('div[data-auto-sign-settings-panel]');
         if (panel) {
             panel.remove();
+        }
+        const settingsButton = document.querySelector('button[data-auto-sign-settings]');
+        if (settingsButton) {
+            settingsButton.setAttribute('aria-expanded', 'false');
+            settingsButton.setAttribute('data-open', 'false');
         }
         document.removeEventListener('mousedown', handleSettingsOutsideClick, true);
         document.removeEventListener('keydown', handleSettingsEscapeKey, true);
@@ -4897,50 +5417,56 @@
     }
 
     function toggleSettingsPanel() {
+        ensureAutoSignStyles();
         let panel = document.querySelector('div[data-auto-sign-settings-panel]');
         if (panel) {
             closeSettingsPanel();
             return;
         }
 
+        const settingsButton = document.querySelector('button[data-auto-sign-settings]');
+        if (settingsButton) {
+            settingsButton.setAttribute('aria-expanded', 'true');
+            settingsButton.setAttribute('data-open', 'true');
+        }
+
         panel = document.createElement('div');
         panel.setAttribute('data-auto-sign-settings-panel', 'true');
-        panel.style.position = 'fixed';
-        panel.style.top = '48px';
-        panel.style.left = '10px';
-        panel.style.zIndex = '9999';
-        panel.style.width = '336px';
-        panel.style.padding = '14px';
-        panel.style.backgroundColor = '#fff';
-        panel.style.border = '1px solid #e4e7ed';
-        panel.style.borderRadius = '8px';
-        panel.style.boxShadow = '0 12px 28px rgba(31,45,61,0.18)';
-        panel.style.fontSize = '13px';
-        panel.style.color = '#303133';
-        panel.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+        panel.setAttribute('data-theme', 'autosign');
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', '签章设置');
+        panel.className = 'as-panel as-settings-panel';
         panel.style.maxHeight = 'calc(100vh - 70px)';
         panel.style.overflowY = 'auto';
 
+        const panelHeader = document.createElement('div');
+        panelHeader.className = 'as-settings-header';
+        const panelTitle = document.createElement('div');
+        panelTitle.className = 'as-settings-title';
+        panelTitle.innerText = '签章设置';
+        const panelCloseBtn = document.createElement('button');
+        panelCloseBtn.type = 'button';
+        panelCloseBtn.className = 'as-close-btn';
+        panelCloseBtn.setAttribute('data-auto-sign-settings-close', 'true');
+        panelCloseBtn.setAttribute('aria-label', '关闭设置面板');
+        panelCloseBtn.innerText = '×';
+        panelCloseBtn.onclick = closeSettingsPanel;
+        panelHeader.appendChild(panelTitle);
+        panelHeader.appendChild(panelCloseBtn);
+
         const positionSection = document.createElement('div');
-        positionSection.style.padding = '10px';
-        positionSection.style.border = '1px solid #ebeef5';
-        positionSection.style.borderRadius = '8px';
-        positionSection.style.backgroundColor = '#fafafa';
+        positionSection.className = 'as-section as-section--first';
 
         const placementLabel = document.createElement('div');
         placementLabel.innerText = '签章方式';
-        placementLabel.style.marginBottom = '8px';
-        placementLabel.style.fontWeight = '700';
-        placementLabel.style.color = '#303133';
+        placementLabel.className = 'as-section-title';
 
         const placementModeRow = document.createElement('div');
-        placementModeRow.style.display = 'grid';
-        placementModeRow.style.gridTemplateColumns = '1fr 1fr';
-        placementModeRow.style.gap = '6px';
-        placementModeRow.style.marginBottom = '10px';
+        placementModeRow.className = 'as-grid-2 as-mb-2';
 
         const createPlacementModeButton = (mode, text) => {
             const button = document.createElement('button');
+            button.type = 'button';
             button.setAttribute('data-auto-sign-placement-mode', 'true');
             button.dataset.value = mode;
             button.innerText = text;
@@ -4963,18 +5489,15 @@
 
         const label = document.createElement('div');
         label.innerText = '固定位置';
-        label.style.marginBottom = '8px';
-        label.style.fontWeight = '700';
-        label.style.color = '#303133';
+        label.className = 'as-field-label';
 
         const positionGrid = document.createElement('div');
         positionGrid.setAttribute('data-auto-sign-position-grid', 'true');
-        positionGrid.style.display = 'grid';
-        positionGrid.style.gridTemplateColumns = 'repeat(3, 1fr)';
-        positionGrid.style.gap = '6px';
+        positionGrid.className = 'as-grid-3';
 
         const createPositionButton = option => {
             const item = document.createElement('button');
+            item.type = 'button';
             item.setAttribute('data-auto-sign-position-option', 'true');
             item.dataset.value = option.value;
             item.innerText = option.label;
@@ -5007,18 +5530,12 @@
 
         const templateSelectLabel = document.createElement('div');
         templateSelectLabel.innerText = '当前模板';
-        templateSelectLabel.style.marginBottom = '6px';
-        templateSelectLabel.style.fontWeight = '700';
+        templateSelectLabel.className = 'as-field-label';
 
         const templateSelect = document.createElement('select');
         templateSelect.setAttribute('data-auto-sign-template-control', 'true');
         templateSelect.setAttribute('data-auto-sign-template-select', 'true');
-        templateSelect.style.width = '100%';
-        templateSelect.style.height = '32px';
-        templateSelect.style.border = '1px solid #dcdfe6';
-        templateSelect.style.borderRadius = '6px';
-        templateSelect.style.backgroundColor = '#fff';
-        templateSelect.style.padding = '0 8px';
+        templateSelect.className = 'as-select';
         const templates = getSignPositionTemplates();
         const activeTemplateId = getActiveSignPositionTemplateId();
         const emptyOption = document.createElement('option');
@@ -5035,13 +5552,7 @@
 
         const templateSummary = document.createElement('div');
         templateSummary.setAttribute('data-auto-sign-template-summary', 'true');
-        templateSummary.style.marginTop = '8px';
-        templateSummary.style.padding = '8px';
-        templateSummary.style.borderRadius = '6px';
-        templateSummary.style.backgroundColor = '#f5f7fa';
-        templateSummary.style.color = '#606266';
-        templateSummary.style.fontSize = '12px';
-        templateSummary.style.lineHeight = '1.45';
+        templateSummary.className = 'as-well as-mt-2';
 
         let editTemplateButton = null;
         let relearnTemplateButton = null;
@@ -5049,13 +5560,10 @@
         const updateSelectedTemplateDetails = () => {
             const selected = getActiveSignPositionTemplate();
             templateSummary.innerText = selected
-                ? `${selected.name} · 表格锚点已学习`
+                ? `${selected.name}（表格锚点已学习）`
                 : '选择模板后会在这里显示表格锚点状态';
             [editTemplateButton, relearnTemplateButton, deleteTemplateButton].filter(Boolean).forEach(button => {
-                const disabled = !selected || isAutoSignRunningState();
-                button.disabled = disabled;
-                button.style.opacity = disabled ? '0.55' : '1';
-                button.style.cursor = disabled ? 'not-allowed' : 'pointer';
+                button.disabled = !selected || isAutoSignRunningState();
             });
         };
         templateSelect.onchange = () => {
@@ -5074,44 +5582,25 @@
         templateNameInput.type = 'text';
         templateNameInput.maxLength = 40;
         templateNameInput.placeholder = '新模板名称（请勿填写业务信息）';
-        templateNameInput.style.width = '100%';
-        templateNameInput.style.height = '32px';
-        templateNameInput.style.marginTop = '8px';
-        templateNameInput.style.padding = '0 8px';
-        templateNameInput.style.border = '1px solid #dcdfe6';
-        templateNameInput.style.borderRadius = '6px';
-        templateNameInput.style.boxSizing = 'border-box';
+        templateNameInput.className = 'as-input as-mt-2';
 
         const learnButton = document.createElement('button');
+        learnButton.type = 'button';
         learnButton.setAttribute('data-auto-sign-template-control', 'true');
         learnButton.setAttribute('data-auto-sign-template-learn', 'true');
         learnButton.innerText = '开始学习';
-        learnButton.style.height = '32px';
-        learnButton.style.border = '1px solid #409EFF';
-        learnButton.style.borderRadius = '6px';
-        learnButton.style.backgroundColor = '#ecf5ff';
-        learnButton.style.color = '#1677d2';
-        learnButton.style.fontWeight = '700';
-        learnButton.style.cursor = 'pointer';
-        learnButton.style.width = '100%';
-        learnButton.style.marginTop = '8px';
+        learnButton.className = 'as-btn as-btn--soft as-btn--full as-mt-2';
         learnButton.onclick = () => startPositionTemplateLearning(templateNameInput.value);
 
         const templateActionRow = document.createElement('div');
-        templateActionRow.style.display = 'grid';
-        templateActionRow.style.gridTemplateColumns = '1fr 1fr';
-        templateActionRow.style.gap = '6px';
-        templateActionRow.style.marginTop = '8px';
+        templateActionRow.className = 'as-grid-2 as-mt-2';
 
         editTemplateButton = document.createElement('button');
+        editTemplateButton.type = 'button';
         editTemplateButton.setAttribute('data-auto-sign-template-control', 'true');
         editTemplateButton.setAttribute('data-auto-sign-template-edit', 'true');
         editTemplateButton.innerText = '修改模板名称';
-        editTemplateButton.style.height = '32px';
-        editTemplateButton.style.border = '1px solid #dcdfe6';
-        editTemplateButton.style.borderRadius = '6px';
-        editTemplateButton.style.backgroundColor = '#fff';
-        editTemplateButton.style.color = '#303133';
+        editTemplateButton.className = 'as-btn as-btn--secondary';
         editTemplateButton.onclick = () => {
             const activeTemplate = getActiveSignPositionTemplate();
             if (!activeTemplate) {
@@ -5123,14 +5612,11 @@
         };
 
         relearnTemplateButton = document.createElement('button');
+        relearnTemplateButton.type = 'button';
         relearnTemplateButton.setAttribute('data-auto-sign-template-control', 'true');
         relearnTemplateButton.setAttribute('data-auto-sign-template-relearn', 'true');
         relearnTemplateButton.innerText = '重新学习位置';
-        relearnTemplateButton.style.height = '32px';
-        relearnTemplateButton.style.border = '1px solid #409EFF';
-        relearnTemplateButton.style.borderRadius = '6px';
-        relearnTemplateButton.style.backgroundColor = '#ecf5ff';
-        relearnTemplateButton.style.color = '#1677d2';
+        relearnTemplateButton.className = 'as-btn as-btn--soft';
         relearnTemplateButton.onclick = () => {
             const activeTemplate = getActiveSignPositionTemplate();
             if (!activeTemplate) {
@@ -5143,17 +5629,11 @@
         templateActionRow.appendChild(relearnTemplateButton);
 
         deleteTemplateButton = document.createElement('button');
+        deleteTemplateButton.type = 'button';
         deleteTemplateButton.setAttribute('data-auto-sign-template-control', 'true');
         deleteTemplateButton.setAttribute('data-auto-sign-template-delete', 'true');
         deleteTemplateButton.innerText = '删除当前模板';
-        deleteTemplateButton.style.width = '100%';
-        deleteTemplateButton.style.height = '30px';
-        deleteTemplateButton.style.marginTop = '8px';
-        deleteTemplateButton.style.border = '1px solid #f56c6c';
-        deleteTemplateButton.style.borderRadius = '6px';
-        deleteTemplateButton.style.backgroundColor = '#fff';
-        deleteTemplateButton.style.color = '#d93025';
-        deleteTemplateButton.style.cursor = 'pointer';
+        deleteTemplateButton.className = 'as-btn as-btn--danger as-btn--full as-mt-2';
         deleteTemplateButton.onclick = () => {
             const activeTemplate = getActiveSignPositionTemplate();
             if (!activeTemplate) {
@@ -5170,10 +5650,7 @@
 
         const templateHelp = document.createElement('div');
         templateHelp.innerText = '在签名页开始学习后，手动放置签名并调整，再点工具栏“保存位置”。脚本会记录附近表格画布特征；匹配不可靠时会停止，不会猜测位置。签名大小沿用平台默认。';
-        templateHelp.style.marginTop = '8px';
-        templateHelp.style.fontSize = '12px';
-        templateHelp.style.color = '#606266';
-        templateHelp.style.lineHeight = '1.5';
+        templateHelp.className = 'as-help';
 
         templatePositionContent.appendChild(templateSelectLabel);
         templatePositionContent.appendChild(templateSelect);
@@ -5191,59 +5668,33 @@
         positionSection.appendChild(templatePositionContent);
 
         const querySection = document.createElement('div');
-        querySection.style.marginTop = '10px';
-        querySection.style.padding = '10px';
-        querySection.style.border = '1px solid #ebeef5';
-        querySection.style.borderRadius = '8px';
-        querySection.style.backgroundColor = '#fff';
-        
+        querySection.className = 'as-section';
+
         const queryLabel = document.createElement('div');
         queryLabel.innerText = '查询间隔';
-        queryLabel.style.marginBottom = '8px';
-        queryLabel.style.fontWeight = '700';
-        queryLabel.style.color = '#303133';
+        queryLabel.className = 'as-section-title';
 
         const queryIntervalRow = document.createElement('div');
-        queryIntervalRow.style.display = 'flex';
-        queryIntervalRow.style.alignItems = 'center';
+        queryIntervalRow.className = 'as-row';
         queryIntervalRow.style.justifyContent = 'center';
-        queryIntervalRow.style.gap = '8px';
-        queryIntervalRow.style.width = '100%';
 
         const queryIntervalDecrease = document.createElement('button');
+        queryIntervalDecrease.type = 'button';
         queryIntervalDecrease.setAttribute('data-auto-sign-query-interval-decrease', 'true');
+        queryIntervalDecrease.setAttribute('aria-label', '减少查询间隔');
         queryIntervalDecrease.innerText = '-';
-        queryIntervalDecrease.style.width = '44px';
-        queryIntervalDecrease.style.height = '30px';
-        queryIntervalDecrease.style.border = '1px solid #dcdfe6';
-        queryIntervalDecrease.style.borderRadius = '6px';
-        queryIntervalDecrease.style.backgroundColor = '#fff';
-        queryIntervalDecrease.style.cursor = 'pointer';
-        queryIntervalDecrease.style.fontWeight = '700';
+        queryIntervalDecrease.className = 'as-btn as-btn--stepper';
 
         const queryIntervalValue = document.createElement('span');
         queryIntervalValue.setAttribute('data-auto-sign-query-interval-value', 'true');
-        queryIntervalValue.style.display = 'inline-block';
-        queryIntervalValue.style.minWidth = '96px';
-        queryIntervalValue.style.height = '30px';
-        queryIntervalValue.style.lineHeight = '30px';
-        queryIntervalValue.style.textAlign = 'center';
-        queryIntervalValue.style.border = '1px solid #dcdfe6';
-        queryIntervalValue.style.borderRadius = '6px';
-        queryIntervalValue.style.backgroundColor = '#f5f7fa';
-        queryIntervalValue.style.fontWeight = '700';
-        queryIntervalValue.style.color = '#1f2d3d';
+        queryIntervalValue.className = 'as-stepper-value';
 
         const queryIntervalIncrease = document.createElement('button');
+        queryIntervalIncrease.type = 'button';
         queryIntervalIncrease.setAttribute('data-auto-sign-query-interval-increase', 'true');
+        queryIntervalIncrease.setAttribute('aria-label', '增加查询间隔');
         queryIntervalIncrease.innerText = '+';
-        queryIntervalIncrease.style.width = '44px';
-        queryIntervalIncrease.style.height = '30px';
-        queryIntervalIncrease.style.border = '1px solid #dcdfe6';
-        queryIntervalIncrease.style.borderRadius = '6px';
-        queryIntervalIncrease.style.backgroundColor = '#fff';
-        queryIntervalIncrease.style.cursor = 'pointer';
-        queryIntervalIncrease.style.fontWeight = '700';
+        queryIntervalIncrease.className = 'as-btn as-btn--stepper';
 
         const updateQueryIntervalValue = () => {
             queryIntervalValue.innerText = `${getQueryIntervalSeconds()} 秒`;
@@ -5267,69 +5718,40 @@
 
         const queryHelp = document.createElement('div');
         queryHelp.innerText = '后续批次点“查询”的间隔；网速慢可调大。';
-        queryHelp.style.marginTop = '8px';
-        queryHelp.style.fontSize = '12px';
-        queryHelp.style.color = '#606266';
-        queryHelp.style.lineHeight = '1.4';
+        queryHelp.className = 'as-help';
 
         querySection.appendChild(queryLabel);
         querySection.appendChild(queryIntervalRow);
         querySection.appendChild(queryHelp);
 
         const timeoutSection = document.createElement('div');
-        timeoutSection.style.marginTop = '10px';
-        timeoutSection.style.padding = '10px';
-        timeoutSection.style.border = '1px solid #ebeef5';
-        timeoutSection.style.borderRadius = '8px';
-        timeoutSection.style.backgroundColor = '#fff';
+        timeoutSection.className = 'as-section';
 
         const timeoutLabel = document.createElement('div');
         timeoutLabel.innerText = '文件加载超时';
-        timeoutLabel.style.marginBottom = '8px';
-        timeoutLabel.style.fontWeight = '700';
-        timeoutLabel.style.color = '#303133';
+        timeoutLabel.className = 'as-section-title';
 
         const timeoutRow = document.createElement('div');
-        timeoutRow.style.display = 'flex';
-        timeoutRow.style.alignItems = 'center';
+        timeoutRow.className = 'as-row';
         timeoutRow.style.justifyContent = 'center';
-        timeoutRow.style.gap = '8px';
-        timeoutRow.style.width = '100%';
 
         const timeoutDecrease = document.createElement('button');
+        timeoutDecrease.type = 'button';
         timeoutDecrease.setAttribute('data-auto-sign-next-file-timeout-decrease', 'true');
+        timeoutDecrease.setAttribute('aria-label', '减少文件加载超时');
         timeoutDecrease.innerText = '-';
-        timeoutDecrease.style.width = '44px';
-        timeoutDecrease.style.height = '30px';
-        timeoutDecrease.style.border = '1px solid #dcdfe6';
-        timeoutDecrease.style.borderRadius = '6px';
-        timeoutDecrease.style.backgroundColor = '#fff';
-        timeoutDecrease.style.cursor = 'pointer';
-        timeoutDecrease.style.fontWeight = '700';
+        timeoutDecrease.className = 'as-btn as-btn--stepper';
 
         const timeoutValue = document.createElement('span');
         timeoutValue.setAttribute('data-auto-sign-next-file-timeout-value', 'true');
-        timeoutValue.style.display = 'inline-block';
-        timeoutValue.style.minWidth = '96px';
-        timeoutValue.style.height = '30px';
-        timeoutValue.style.lineHeight = '30px';
-        timeoutValue.style.textAlign = 'center';
-        timeoutValue.style.border = '1px solid #dcdfe6';
-        timeoutValue.style.borderRadius = '6px';
-        timeoutValue.style.backgroundColor = '#f5f7fa';
-        timeoutValue.style.fontWeight = '700';
-        timeoutValue.style.color = '#1f2d3d';
+        timeoutValue.className = 'as-stepper-value';
 
         const timeoutIncrease = document.createElement('button');
+        timeoutIncrease.type = 'button';
         timeoutIncrease.setAttribute('data-auto-sign-next-file-timeout-increase', 'true');
+        timeoutIncrease.setAttribute('aria-label', '增加文件加载超时');
         timeoutIncrease.innerText = '+';
-        timeoutIncrease.style.width = '44px';
-        timeoutIncrease.style.height = '30px';
-        timeoutIncrease.style.border = '1px solid #dcdfe6';
-        timeoutIncrease.style.borderRadius = '6px';
-        timeoutIncrease.style.backgroundColor = '#fff';
-        timeoutIncrease.style.cursor = 'pointer';
-        timeoutIncrease.style.fontWeight = '700';
+        timeoutIncrease.className = 'as-btn as-btn--stepper';
 
         const updateTimeoutValue = () => {
             timeoutValue.innerText = `${getNextFileTimeoutMinutes()} 分钟`;
@@ -5353,10 +5775,7 @@
 
         const timeoutHelp = document.createElement('div');
         timeoutHelp.innerText = '切换下一个文件后，等待画布和签名模块加载的最长时间；网速慢可调大。';
-        timeoutHelp.style.marginTop = '8px';
-        timeoutHelp.style.fontSize = '12px';
-        timeoutHelp.style.color = '#606266';
-        timeoutHelp.style.lineHeight = '1.4';
+        timeoutHelp.className = 'as-help';
 
         timeoutSection.appendChild(timeoutLabel);
         timeoutSection.appendChild(timeoutRow);
@@ -5365,46 +5784,26 @@
         const disabledHint = document.createElement('div');
         disabledHint.setAttribute('data-auto-sign-settings-running-hint', 'true');
         disabledHint.innerText = '运行中请先停止再修改设置';
-        disabledHint.style.marginTop = '10px';
-        disabledHint.style.padding = '8px 10px';
-        disabledHint.style.borderRadius = '6px';
-        disabledHint.style.backgroundColor = '#fff7e6';
-        disabledHint.style.color = '#ad6800';
-        disabledHint.style.fontSize = '12px';
-        disabledHint.style.lineHeight = '1.4';
+        disabledHint.className = 'as-well as-well--warning';
+        disabledHint.style.margin = '12px 16px 16px';
 
         const feedbackSection = document.createElement('div');
-        feedbackSection.style.marginTop = '10px';
-        feedbackSection.style.padding = '10px';
-        feedbackSection.style.border = '1px solid #ebeef5';
-        feedbackSection.style.borderRadius = '8px';
-        feedbackSection.style.backgroundColor = '#fff';
+        feedbackSection.className = 'as-section';
 
         const feedbackLabel = document.createElement('div');
         feedbackLabel.innerText = '问题反馈';
-        feedbackLabel.style.marginBottom = '8px';
-        feedbackLabel.style.fontWeight = '700';
-        feedbackLabel.style.color = '#303133';
+        feedbackLabel.className = 'as-section-title';
 
         const exportLogButton = document.createElement('button');
+        exportLogButton.type = 'button';
         exportLogButton.setAttribute('data-auto-sign-export-log', 'true');
         exportLogButton.innerText = '导出日志';
-        exportLogButton.style.width = '100%';
-        exportLogButton.style.height = '32px';
-        exportLogButton.style.border = '1px solid #409EFF';
-        exportLogButton.style.borderRadius = '6px';
-        exportLogButton.style.backgroundColor = '#ecf5ff';
-        exportLogButton.style.color = '#1677d2';
-        exportLogButton.style.fontWeight = '700';
-        exportLogButton.style.cursor = 'pointer';
+        exportLogButton.className = 'as-btn as-btn--soft as-btn--full';
         exportLogButton.onclick = exportAutoSignLogs;
 
         const feedbackHelp = document.createElement('div');
         feedbackHelp.innerText = '遇到问题时导出给维护人员排查。';
-        feedbackHelp.style.marginTop = '8px';
-        feedbackHelp.style.fontSize = '12px';
-        feedbackHelp.style.color = '#606266';
-        feedbackHelp.style.lineHeight = '1.4';
+        feedbackHelp.className = 'as-help';
 
         feedbackSection.appendChild(feedbackLabel);
         feedbackSection.appendChild(exportLogButton);
@@ -5414,59 +5813,33 @@
         const aiConfig = getAiVisionConfig();
         const aiVisionSection = document.createElement('div');
         aiVisionSection.setAttribute('data-auto-sign-ai-section', 'true');
-        aiVisionSection.style.marginTop = '10px';
-        aiVisionSection.style.padding = '10px';
-        aiVisionSection.style.border = '1px solid #d9ecff';
-        aiVisionSection.style.borderRadius = '8px';
-        aiVisionSection.style.backgroundColor = '#f8fbff';
+        aiVisionSection.className = 'as-section as-section--tinted';
 
         const aiTitleRow = document.createElement('div');
-        aiTitleRow.style.display = 'flex';
-        aiTitleRow.style.alignItems = 'center';
-        aiTitleRow.style.justifyContent = 'space-between';
-        aiTitleRow.style.marginBottom = '8px';
+        aiTitleRow.className = 'as-section-header';
 
         const aiLabel = document.createElement('div');
         aiLabel.innerText = '勘察报告 AI 视觉定位（内网）';
-        aiLabel.style.fontWeight = '700';
-        aiLabel.style.color = '#1f2d3d';
+        aiLabel.className = 'as-section-title';
 
         const aiStatusPill = document.createElement('span');
         aiStatusPill.setAttribute('data-auto-sign-ai-capability-pill', 'true');
-        aiStatusPill.style.padding = '2px 8px';
-        aiStatusPill.style.borderRadius = '999px';
-        aiStatusPill.style.fontSize = '11px';
-        aiStatusPill.style.fontWeight = '700';
+        aiStatusPill.className = 'as-pill';
         aiTitleRow.appendChild(aiLabel);
         aiTitleRow.appendChild(aiStatusPill);
 
         const aiCapabilityBox = document.createElement('div');
         aiCapabilityBox.setAttribute('data-auto-sign-ai-capability-status', 'true');
-        aiCapabilityBox.style.padding = '7px 8px';
-        aiCapabilityBox.style.borderRadius = '6px';
-        aiCapabilityBox.style.fontSize = '11px';
-        aiCapabilityBox.style.lineHeight = '1.5';
-        aiCapabilityBox.style.marginBottom = '8px';
+        aiCapabilityBox.className = 'as-well as-mb-2';
 
         const makeFieldLabel = text => {
             const lbl = document.createElement('div');
             lbl.innerText = text;
-            lbl.style.fontSize = '12px';
-            lbl.style.fontWeight = '600';
-            lbl.style.color = '#303133';
-            lbl.style.marginTop = '7px';
-            lbl.style.marginBottom = '4px';
+            lbl.className = 'as-field-label';
             return lbl;
         };
         const styleInput = input => {
-            input.style.width = '100%';
-            input.style.height = '30px';
-            input.style.padding = '0 8px';
-            input.style.border = '1px solid #dcdfe6';
-            input.style.borderRadius = '6px';
-            input.style.backgroundColor = '#fff';
-            input.style.boxSizing = 'border-box';
-            input.style.fontSize = '12px';
+            input.className = 'as-input';
             return input;
         };
 
@@ -5485,27 +5858,20 @@
         modelInput.value = aiConfig.model;
 
         const apiKeyRow = document.createElement('div');
-        apiKeyRow.style.display = 'flex';
-        apiKeyRow.style.gap = '6px';
+        apiKeyRow.className = 'as-row';
         const apiKeyInput = styleInput(document.createElement('input'));
         apiKeyInput.type = 'password';
         apiKeyInput.setAttribute('data-auto-sign-ai-control', 'true');
         apiKeyInput.setAttribute('data-auto-sign-ai-api-key', 'true');
         apiKeyInput.placeholder = '内网 API Key（仅存于脚本管理器，不写入网页存储）';
         apiKeyInput.value = aiConfig.apiKey;
-        apiKeyInput.style.flex = '1';
+        apiKeyInput.className = 'as-input as-flex-1';
 
         const toggleKeyBtn = document.createElement('button');
         toggleKeyBtn.type = 'button';
         toggleKeyBtn.setAttribute('data-auto-sign-ai-control', 'true');
         toggleKeyBtn.innerText = '显示';
-        toggleKeyBtn.style.height = '30px';
-        toggleKeyBtn.style.padding = '0 8px';
-        toggleKeyBtn.style.border = '1px solid #dcdfe6';
-        toggleKeyBtn.style.borderRadius = '6px';
-        toggleKeyBtn.style.backgroundColor = '#fff';
-        toggleKeyBtn.style.fontSize = '11px';
-        toggleKeyBtn.style.cursor = 'pointer';
+        toggleKeyBtn.className = 'as-btn as-btn--secondary as-btn--sm';
         toggleKeyBtn.onclick = () => {
             const isPwd = apiKeyInput.type === 'password';
             apiKeyInput.type = isPwd ? 'text' : 'password';
@@ -5517,13 +5883,7 @@
         const signingRoleSelect = document.createElement('select');
         signingRoleSelect.setAttribute('data-auto-sign-ai-control', 'true');
         signingRoleSelect.setAttribute('data-auto-sign-ai-signing-role', 'true');
-        signingRoleSelect.style.width = '100%';
-        signingRoleSelect.style.height = '30px';
-        signingRoleSelect.style.border = '1px solid #dcdfe6';
-        signingRoleSelect.style.borderRadius = '6px';
-        signingRoleSelect.style.backgroundColor = '#fff';
-        signingRoleSelect.style.padding = '0 8px';
-        signingRoleSelect.style.fontSize = '12px';
+        signingRoleSelect.className = 'as-select';
         SIGNING_ROLE_OPTIONS.forEach(opt => {
             const option = document.createElement('option');
             option.value = opt.value;
@@ -5535,13 +5895,7 @@
         const slotTypePrefSelect = document.createElement('select');
         slotTypePrefSelect.setAttribute('data-auto-sign-ai-control', 'true');
         slotTypePrefSelect.setAttribute('data-auto-sign-ai-slot-type-pref', 'true');
-        slotTypePrefSelect.style.width = '100%';
-        slotTypePrefSelect.style.height = '30px';
-        slotTypePrefSelect.style.border = '1px solid #dcdfe6';
-        slotTypePrefSelect.style.borderRadius = '6px';
-        slotTypePrefSelect.style.backgroundColor = '#fff';
-        slotTypePrefSelect.style.padding = '0 8px';
-        slotTypePrefSelect.style.fontSize = '12px';
+        slotTypePrefSelect.className = 'as-select';
         [
             { value: 'auto', label: '自动区分（signature 签字位 / seal 公章位）' },
             { value: AI_VISION_SLOT_TYPES.SEAL, label: '优先单位公章位（seal）' },
@@ -5571,13 +5925,7 @@
         const captureQualitySelect = document.createElement('select');
         captureQualitySelect.setAttribute('data-auto-sign-ai-control', 'true');
         captureQualitySelect.setAttribute('data-auto-sign-ai-capture-quality', 'true');
-        captureQualitySelect.style.width = '100%';
-        captureQualitySelect.style.height = '30px';
-        captureQualitySelect.style.border = '1px solid #dcdfe6';
-        captureQualitySelect.style.borderRadius = '6px';
-        captureQualitySelect.style.backgroundColor = '#fff';
-        captureQualitySelect.style.padding = '0 8px';
-        captureQualitySelect.style.fontSize = '12px';
+        captureQualitySelect.className = 'as-select';
         Object.values(AI_VISION_CAPTURE_QUALITIES).forEach(opt => {
             const option = document.createElement('option');
             option.value = opt.value;
@@ -5587,9 +5935,7 @@
         });
 
         const perPageTimeoutRow = document.createElement('div');
-        perPageTimeoutRow.style.display = 'flex';
-        perPageTimeoutRow.style.alignItems = 'center';
-        perPageTimeoutRow.style.gap = '8px';
+        perPageTimeoutRow.className = 'as-row';
         const perPageTimeoutInput = styleInput(document.createElement('input'));
         perPageTimeoutInput.type = 'number';
         perPageTimeoutInput.min = '3';
@@ -5598,18 +5944,16 @@
         perPageTimeoutInput.setAttribute('data-auto-sign-ai-control', 'true');
         perPageTimeoutInput.setAttribute('data-auto-sign-ai-timeout-seconds', 'true');
         perPageTimeoutInput.value = String(Math.round(aiConfig.timeoutMs / 1000));
-        perPageTimeoutInput.style.width = '86px';
+        perPageTimeoutInput.className = 'as-input as-input--narrow';
         const perPageTimeoutHint = document.createElement('span');
-        perPageTimeoutHint.style.fontSize = '11px';
-        perPageTimeoutHint.style.color = '#606266';
+        perPageTimeoutHint.className = 'as-help';
+        perPageTimeoutHint.style.marginTop = '0';
         perPageTimeoutHint.innerText = '秒/页（超时该页回退，不拖住后续页）';
         perPageTimeoutRow.appendChild(perPageTimeoutInput);
         perPageTimeoutRow.appendChild(perPageTimeoutHint);
 
         const minConfRow = document.createElement('div');
-        minConfRow.style.display = 'flex';
-        minConfRow.style.alignItems = 'center';
-        minConfRow.style.gap = '8px';
+        minConfRow.className = 'as-row';
         const minConfInput = styleInput(document.createElement('input'));
         minConfInput.type = 'number';
         minConfInput.min = '0.5';
@@ -5618,10 +5962,10 @@
         minConfInput.setAttribute('data-auto-sign-ai-control', 'true');
         minConfInput.setAttribute('data-auto-sign-ai-min-confidence', 'true');
         minConfInput.value = String(aiConfig.minConfidence);
-        minConfInput.style.width = '86px';
+        minConfInput.className = 'as-input as-input--narrow';
         const minConfHint = document.createElement('span');
-        minConfHint.style.fontSize = '11px';
-        minConfHint.style.color = '#606266';
+        minConfHint.className = 'as-help';
+        minConfHint.style.marginTop = '0';
         minConfHint.innerText = '低于此置信度不落章并回退';
         minConfRow.appendChild(minConfInput);
         minConfRow.appendChild(minConfHint);
@@ -5629,13 +5973,7 @@
         const choiceSelect = document.createElement('select');
         choiceSelect.setAttribute('data-auto-sign-ai-control', 'true');
         choiceSelect.setAttribute('data-auto-sign-survey-choice-select', 'true');
-        choiceSelect.style.width = '100%';
-        choiceSelect.style.height = '30px';
-        choiceSelect.style.border = '1px solid #dcdfe6';
-        choiceSelect.style.borderRadius = '6px';
-        choiceSelect.style.backgroundColor = '#fff';
-        choiceSelect.style.padding = '0 8px';
-        choiceSelect.style.fontSize = '12px';
+        choiceSelect.className = 'as-select';
         [
             { value: SURVEY_PROMPT_CHOICES.ASK, label: '每次弹窗询问' },
             { value: SURVEY_PROMPT_CHOICES.AI, label: '记住默认：使用 AI 定位' },
@@ -5651,19 +5989,12 @@
         });
 
         const rememberRow = document.createElement('div');
-        rememberRow.style.display = 'flex';
-        rememberRow.style.alignItems = 'center';
-        rememberRow.style.justifyContent = 'space-between';
-        rememberRow.style.marginTop = '6px';
+        rememberRow.className = 'as-row--between as-mt-2';
         const rememberLabel = document.createElement('label');
-        rememberLabel.style.display = 'flex';
-        rememberLabel.style.alignItems = 'center';
-        rememberLabel.style.gap = '5px';
-        rememberLabel.style.fontSize = '11px';
-        rememberLabel.style.color = '#606266';
-        rememberLabel.style.cursor = 'pointer';
+        rememberLabel.className = 'as-checkbox-label';
         const rememberToggle = document.createElement('input');
         rememberToggle.type = 'checkbox';
+        rememberToggle.className = 'as-checkbox';
         rememberToggle.setAttribute('data-auto-sign-ai-control', 'true');
         rememberToggle.setAttribute('data-auto-sign-survey-remember', 'true');
         rememberToggle.checked = getSurveyPromptRememberChoice();
@@ -5675,14 +6006,8 @@
         resetSuppressBtn.type = 'button';
         resetSuppressBtn.setAttribute('data-auto-sign-ai-control', 'true');
         resetSuppressBtn.innerText = '恢复本次提示';
-        resetSuppressBtn.style.fontSize = '11px';
-        resetSuppressBtn.style.padding = '2px 6px';
-        resetSuppressBtn.style.border = '1px solid #dcdfe6';
-        resetSuppressBtn.style.borderRadius = '4px';
-        resetSuppressBtn.style.backgroundColor = '#fff';
-        resetSuppressBtn.style.color = '#606266';
-        resetSuppressBtn.style.cursor = 'pointer';
-        resetSuppressBtn.style.display = isSurveyPromptSuppressedThisSession() ? 'inline-block' : 'none';
+        resetSuppressBtn.className = 'as-btn as-btn--secondary as-btn--sm';
+        resetSuppressBtn.style.display = isSurveyPromptSuppressedThisSession() ? 'inline-flex' : 'none';
         resetSuppressBtn.onclick = () => {
             setSurveyPromptSuppressedThisSession(false);
             resetSuppressBtn.style.display = 'none';
@@ -5694,12 +6019,8 @@
             const cap = capOverride || getEffectiveAiVisionCapability();
             const display = getCapabilityStatusDisplay(cap);
             aiStatusPill.innerText = display.label;
-            aiStatusPill.style.backgroundColor = display.bg;
-            aiStatusPill.style.border = `1px solid ${display.border}`;
-            aiStatusPill.style.color = display.color;
-            aiCapabilityBox.style.backgroundColor = display.bg;
-            aiCapabilityBox.style.border = `1px solid ${display.border}`;
-            aiCapabilityBox.style.color = display.color;
+            aiStatusPill.setAttribute('data-cap-state', display.state);
+            aiCapabilityBox.className = `${display.wellClass} as-mb-2`;
             const timeLine = cap.checkedAt ? `检测时间：${new Date(cap.checkedAt).toLocaleString()}` : '';
             const latencyLine = Number.isFinite(cap.latencyMs) ? `耗时：${cap.latencyMs}ms` : '';
             const metaLine = [cap.model ? `模型：${cap.model}` : '', latencyLine, timeLine].filter(Boolean).join(' ｜ ');
@@ -5759,15 +6080,7 @@
         testVisionButton.setAttribute('data-auto-sign-ai-control', 'true');
         testVisionButton.setAttribute('data-auto-sign-ai-test-vision', 'true');
         testVisionButton.innerText = '测试连接 / 检测视觉能力';
-        testVisionButton.style.width = '100%';
-        testVisionButton.style.height = '32px';
-        testVisionButton.style.marginTop = '10px';
-        testVisionButton.style.border = 'none';
-        testVisionButton.style.borderRadius = '6px';
-        testVisionButton.style.backgroundColor = '#409EFF';
-        testVisionButton.style.color = '#fff';
-        testVisionButton.style.fontWeight = '700';
-        testVisionButton.style.cursor = 'pointer';
+        testVisionButton.className = 'as-btn as-btn--primary as-btn--full as-mt-3';
         testVisionButton.onclick = async () => {
             if (isAutoSignRunningState()) {
                 setStatus('运行中：停止后才能测试视觉能力', 'waiting');
@@ -5790,10 +6103,7 @@
 
         const aiHelp = document.createElement('div');
         aiHelp.innerText = '仅对命中勘察关键词的文件生效，普通图纸/预算/设计文件不受影响；严格禁止向公网模型外发截图。';
-        aiHelp.style.marginTop = '7px';
-        aiHelp.style.fontSize = '11px';
-        aiHelp.style.color = '#606266';
-        aiHelp.style.lineHeight = '1.45';
+        aiHelp.className = 'as-help';
 
         renderCapabilityStatus();
 
@@ -5828,55 +6138,42 @@
         // ==================== 本地签章台账留痕区 ====================
         const ledgerSection = document.createElement('div');
         ledgerSection.setAttribute('data-auto-sign-ledger-section', 'true');
-        ledgerSection.style.marginTop = '10px';
-        ledgerSection.style.padding = '10px';
-        ledgerSection.style.border = '1px solid #ebeef5';
-        ledgerSection.style.borderRadius = '8px';
-        ledgerSection.style.backgroundColor = '#fff';
+        ledgerSection.className = 'as-section';
 
         const ledgerLabel = document.createElement('div');
         ledgerLabel.innerText = '本地签章台账（准确率统计）';
-        ledgerLabel.style.marginBottom = '6px';
-        ledgerLabel.style.fontWeight = '700';
-        ledgerLabel.style.color = '#303133';
+        ledgerLabel.className = 'as-section-title';
 
         const ledgerStats = getSignAuditLedgerStats();
         const ledgerSummary = document.createElement('div');
         ledgerSummary.setAttribute('data-auto-sign-ledger-summary', 'true');
-        ledgerSummary.style.fontSize = '11px';
-        ledgerSummary.style.color = '#606266';
-        ledgerSummary.style.marginBottom = '8px';
-        ledgerSummary.innerText = `累计 ${ledgerStats.total} 条 · AI 成功 ${ledgerStats.aiSuccess} · 回退/失败 ${ledgerStats.aiFailedOrFallback} · AI 采纳率 ${ledgerStats.aiAdoptionRate}%`;
+        ledgerSummary.className = 'as-ledger-stats as-mb-2';
+        [
+            `累计 ${ledgerStats.total} 条`,
+            `AI 成功 ${ledgerStats.aiSuccess}`,
+            `回退/失败 ${ledgerStats.aiFailedOrFallback}`,
+            `AI 采纳率 ${ledgerStats.aiAdoptionRate}%`
+        ].forEach(text => {
+            const chip = document.createElement('span');
+            chip.textContent = text;
+            ledgerSummary.appendChild(chip);
+        });
 
         const ledgerActionRow = document.createElement('div');
-        ledgerActionRow.style.display = 'grid';
-        ledgerActionRow.style.gridTemplateColumns = '1fr 1fr';
-        ledgerActionRow.style.gap = '6px';
+        ledgerActionRow.className = 'as-grid-2';
 
         const viewLedgerBtn = document.createElement('button');
         viewLedgerBtn.type = 'button';
         viewLedgerBtn.setAttribute('data-auto-sign-ledger-view', 'true');
         viewLedgerBtn.innerText = '查看台账';
-        viewLedgerBtn.style.height = '30px';
-        viewLedgerBtn.style.border = '1px solid #409EFF';
-        viewLedgerBtn.style.borderRadius = '6px';
-        viewLedgerBtn.style.backgroundColor = '#ecf5ff';
-        viewLedgerBtn.style.color = '#1677d2';
-        viewLedgerBtn.style.fontWeight = '600';
-        viewLedgerBtn.style.cursor = 'pointer';
+        viewLedgerBtn.className = 'as-btn as-btn--soft';
         viewLedgerBtn.onclick = openSignAuditLedgerModal;
 
         const exportLedgerBtn = document.createElement('button');
         exportLedgerBtn.type = 'button';
         exportLedgerBtn.setAttribute('data-auto-sign-ledger-export', 'true');
         exportLedgerBtn.innerText = '导出 CSV';
-        exportLedgerBtn.style.height = '30px';
-        exportLedgerBtn.style.border = '1px solid #dcdfe6';
-        exportLedgerBtn.style.borderRadius = '6px';
-        exportLedgerBtn.style.backgroundColor = '#fff';
-        exportLedgerBtn.style.color = '#303133';
-        exportLedgerBtn.style.fontWeight = '600';
-        exportLedgerBtn.style.cursor = 'pointer';
+        exportLedgerBtn.className = 'as-btn as-btn--secondary';
         exportLedgerBtn.onclick = exportSignAuditLedgerCsv;
 
         ledgerActionRow.appendChild(viewLedgerBtn);
@@ -5885,6 +6182,7 @@
         ledgerSection.appendChild(ledgerSummary);
         ledgerSection.appendChild(ledgerActionRow);
 
+        panel.appendChild(panelHeader);
         panel.appendChild(positionSection);
         panel.appendChild(aiVisionSection);
         panel.appendChild(querySection);
@@ -5904,8 +6202,8 @@
     function updateSettingsButtonState(running) {
         const settingsButton = document.querySelector('button[data-auto-sign-settings]');
         if (settingsButton) {
-            settingsButton.style.cursor = running ? 'not-allowed' : 'pointer';
-            settingsButton.style.backgroundColor = running ? '#A0CFFF' : '#67C23A';
+            settingsButton.setAttribute('data-running', running ? 'true' : 'false');
+            settingsButton.title = running ? '运行中可查看设置或导出日志，停止后可修改配置' : '打开签章设置';
         }
         setSettingsDisabledState(running);
     }
@@ -5982,11 +6280,11 @@
 
     function getStatusStyle(type) {
         const styles = {
-            idle: { background: '#f5f7fa', border: '#dcdfe6', color: '#606266', dot: '#909399' },
-            running: { background: '#ecf5ff', border: '#b3d8ff', color: '#1677d2', dot: '#409EFF' },
-            waiting: { background: '#fff7e6', border: '#ffd591', color: '#ad6800', dot: '#faad14' },
-            success: { background: '#f0f9eb', border: '#b7eb8f', color: '#237804', dot: '#52c41a' },
-            error: { background: '#fff1f0', border: '#ffa39e', color: '#a8071a', dot: '#f5222d' }
+            idle: { background: '#f4f6fa', border: '#cbd5e1', color: '#334155', dot: '#5c6d84' },
+            running: { background: '#eef5ff', border: '#8db9f2', color: '#124894', dot: '#1565c0' },
+            waiting: { background: '#fff8eb', border: '#e9b963', color: '#8a4b00', dot: '#c26d00' },
+            success: { background: '#eefaf2', border: '#7ad99c', color: '#166534', dot: '#15803d' },
+            error: { background: '#fef2f2', border: '#e57373', color: '#991b1b', dot: '#c62828' }
         };
         return styles[type] || styles.running;
     }
@@ -6040,15 +6338,9 @@
             const badge = document.querySelector('span[data-auto-sign-status]') || statusBadge;
             const normalizedText = text || '';
             if (badge) {
-                const style = getStatusStyle(type);
-                const dot = badge.querySelector('span[data-auto-sign-status-dot]');
                 const textEl = badge.querySelector('span[data-auto-sign-status-text]');
                 badge.setAttribute('data-auto-sign-status-type', type);
                 badge.title = normalizedText;
-                badge.style.backgroundColor = style.background;
-                badge.style.border = `1px solid ${style.border}`;
-                badge.style.color = style.color;
-                if (dot) dot.style.backgroundColor = style.dot;
                 if (textEl) {
                     textEl.innerText = normalizedText;
                 } else {
@@ -7545,10 +7837,11 @@
         const targetState = stateOverride || (running ? AUTO_SIGN_STATES.RUNNING : AUTO_SIGN_STATES.IDLE);
         setAutoSignState(targetState, syncGmRunning);
         
-        // 更新按钮文本
+        // 更新按钮文本与层级样式
         const button = document.querySelector('button[data-auto-sign-control]');
         if (button) {
             button.innerHTML = running ? '停止运行' : '运行';
+            button.className = running ? 'as-btn as-btn--danger-solid' : 'as-btn as-btn--primary';
         }
         updateSettingsButtonState(running);
     }
