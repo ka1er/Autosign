@@ -2,18 +2,29 @@
 
 > **当前稳定版**：`v1.1.10`（Release `Latest`）｜**当前测试版**：`v1.2.0-beta.1`（Release `Pre-release`）｜**版本规则**：见 [RELEASING.md](./RELEASING.md)
 
-这是一个用于 PMS 电子签章流程的 Tampermonkey 用户脚本，主要帮助用户自动完成待办进入、批量签章、文件切换、签章确认等重复操作。
+这是一个用于 PMS 电子签章流程的 Tampermonkey 用户脚本，主要帮助用户自动完成待办进入、批量签章、文件切换、签章确认等重复操作；当前 `main` 分支包含勘察报告 AI 视觉定位（测试功能）。
 
 ![Autosign v1.1.9 使用说明](https://github.com/ka1er/Autosign/releases/download/v1.1.9/autosign-v1.1.9-guide.png)
 
-## 当前版本
+## 版本与获取
 
-| 通道 | 安装地址 | 版本 |
-|---|---|---|
-| 稳定版 | [main raw](https://raw.githubusercontent.com/ka1er/Autosign/main/autoSign.js) | 1.1.10 |
-| 测试版 | [beta raw](https://raw.githubusercontent.com/ka1er/Autosign/beta/autoSign.js) | 1.2.0-beta.1 |
+- **稳定版（推荐日常/发给同事使用）**：在 [GitHub Releases](https://github.com/ka1er/Autosign/releases/latest) 下载带绿色 `Latest` 标识的正式版附件（当前 `v1.1.10`）。
+- **最新开发/测试版（`main`）**：[main raw](https://raw.githubusercontent.com/ka1er/Autosign/main/autoSign.js)（当前 `1.2.0-beta.1`，版本号以 `autoSign.js` 头部 `@version` 为准）。
 
-稳定版只收验证过的版本，装了就跟着 `main` 自动更新；测试版放还在验证的新功能，装了就跟着 `beta` 自动更新。版本号以 `autoSign.js` 文件头部 `@version` 为准。
+仓库统一维护单主干 `main`，不再保留长期 `beta` 分支；所有稳定版由 GitHub Release `Latest` 永久冻结保存。
+
+## 勘察报告 AI 视觉定位（测试功能）
+
+`v1.2.0-beta.1` 新增勘察报告 AI 视觉定位。检测到文件名或页面命中“勘察报告”等关键词时，脚本会询问是否使用 AI 视觉模型定位落章位置。
+
+- 仅支持 `localhost` 或内网 IP（如 `10.x.x.x`、`192.168.x.x`）的 OpenAI 兼容视觉模型地址；不支持域名，公网地址会被拦截。
+- 需要 Tampermonkey 5 或更新版本，并使用禁止重定向的请求方式；接口发生重定向会被拦截。
+- API Key 只保存在 Tampermonkey 的 GM 存储，不写入网页可访问的 localStorage；旧版残留的 Key 需要重新填写。
+- 在设置中填写 Base URL、模型名和 API Key，先点“测试连接 / 检测视觉能力”，确认模型支持图片输入。
+- 支持设计、勘察、甲方、监理四类角色，区分签字位和盖章位；角色不匹配、置信度不足、已有红章或遮挡时会停止并提示人工处理。
+- 多页定位中只要还有未完成页，脚本会保留已定位页、暂停提交，需人工补齐后手动确认。
+- 页面截图只发送到你配置的内网地址，不上传公网。
+- 该功能尚未在真实 PMS 页面完整验证，属于测试功能；失败时请选择“手动定位”或使用原位置模板。
 
 ## 适合谁使用
 

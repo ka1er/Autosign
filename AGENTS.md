@@ -30,15 +30,17 @@ The real script version is the `@version` value in the userscript header of `aut
 - Do not clear all page timeouts globally; avoid interfering with PMS page timers.
 - Do not use real business data in examples or tests.
 
+## Target Platform
+
+- **Desktop-only (Edge/Chrome intranet PMS pages)**: Do NOT design or optimize for mobile phone viewports (390px); only keep narrow desktop browser window usability (≥ 760px) and avoid host-page CSS pollution. This project-level constraint overrides any global default that asks for mobile layouts.
+
 ## Versioning
 
-- Treat `main` as the user-facing stable line. If GreasyFork or another public installer syncs from GitHub, assume it may sync from `main`.
-- Put untested workflow changes and beta builds on a beta branch, such as `beta/1.1.9`, instead of committing them directly to `main`.
-- Publish beta GitHub releases from the matching beta branch/tag when possible. Do not merge beta work into `main` until the user confirms it is stable enough for ordinary users.
-- When a beta becomes stable, update the version and release notes for the formal version, merge the beta branch into `main`, then publish the normal release.
-- Stable, business-tested builds should be published as normal releases.
-- Untested or newly adjusted workflow logic should be published as beta first.
-- Small fixes found during the same beta testing phase should stay in the current beta version/release unless the user asks for a new version number.
+- Maintain a single long-lived branch `main` (do NOT create or maintain `beta` or `beta/<version>` branches).
+- Preserve stable builds via GitHub Releases (`Latest`) and immutable version tags rather than a second branch.
+- Publish untested or newly adjusted workflow logic as `vX.Y.Z-beta.N` GitHub `Pre-release` directly from `main` (keeping `Latest` pointed at the previous stable release).
+- When a beta becomes stable, remove `-beta.N`, update `CHANGELOG.md`, and publish the normal formal release (`Latest`) from `main`.
+- Small fixes found during the same beta testing phase stay under `## [Unreleased]` without bumping `@version` until the user explicitly confirms a release.
 - Beta releases do not need a feature introduction image.
 - Formal recommended releases should include clear, user-facing release notes.
 - Write `CHANGELOG.md` in plain user language. Avoid overly technical descriptions unless they help troubleshooting.
@@ -68,11 +70,8 @@ Guide image requirements:
 
 ## Git Workflow
 
-- Use `main` as the default maintenance branch for release-ready project state.
-- Use `beta/<version>` branches for beta testing work that should not be exposed through `main`.
-- Before making or uploading beta changes, confirm the current branch is the intended beta branch, not `main`.
-- Before publishing a normal release or anything that GreasyFork may sync, confirm the current branch is `main` and the build has been business-tested.
-- Avoid keeping misleading old working branch names.
+- Maintain a single long-lived branch `main`; always run `git fetch origin` and align with `origin/main` before starting edits.
+- Do NOT create long-lived `beta`, `dev`, or versioned branches (`beta/1.2.0`). Short-lived `feat/*` or `fix/*` branches may be used if needed and deleted immediately after merging into `main`.
 - Do not delete, reset, overwrite, or revert user changes without explicit confirmation.
 - Before publishing, confirm the local branch and `origin/main` state are understood.
 
