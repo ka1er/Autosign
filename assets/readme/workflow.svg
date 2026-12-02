@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="380" viewBox="0 0 1200 380"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Autosign 自动签章流程与异常安全兜底机制</title>
+  <desc id="desc">展示从油猴脚本注入、识别三类 PMS 业务页、自动批量勾选与定位落章、到确认切文留痕的四步流水线，以及异常情况下的自动重试与安全停机兜底机制。</desc>
+
+  <defs>
+    <clipPath id="clip-s1"><rect x="44" y="92" width="250" height="174" rx="12"/></clipPath>
+    <clipPath id="clip-s2"><rect x="332" y="92" width="250" height="174" rx="12"/></clipPath>
+    <clipPath id="clip-s3"><rect x="620" y="92" width="250" height="174" rx="12"/></clipPath>
+    <clipPath id="clip-s4"><rect x="908" y="92" width="248" height="174" rx="12"/></clipPath>
+  </defs>
+
+  <!-- Canvas Base -->
+  <rect x="1" y="1" width="1198" height="378" rx="24" fill="#FAF7F2" stroke="#D5C9B8" stroke-width="2"/>
+  <rect x="16" y="16" width="1168" height="348" rx="16" fill="none" stroke="#EAE1D3" stroke-width="1"/>
+
+  <!-- Matching vermilion corner registration marks -->
+  <g stroke="#C83E2B" stroke-width="2" fill="none" opacity="0.45" stroke-linecap="round">
+    <path d="M26 42 L26 26 L42 26"/>
+    <path d="M1158 26 L1174 26 L1174 42"/>
+    <path d="M26 338 L26 354 L42 354"/>
+    <path d="M1158 354 L1174 354 L1174 338"/>
+  </g>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+    <!-- Top Section Heading -->
+    <rect x="44" y="38" width="6" height="28" rx="3" fill="#C83E2B"/>
+    <text x="62" y="61" font-size="24" font-weight="800" fill="#162033">自动化签章与安全兜底流水线</text>
+    <text x="1156" y="59" text-anchor="end" font-size="16" font-weight="500" fill="#475569">跨页状态同步 · 全流程可随时暂停</text>
+
+    <!-- ==================== STAGE 01 ==================== -->
+    <g id="stage-1">
+      <rect x="44" y="92" width="250" height="174" rx="12" fill="#FFFFFF"/>
+      <rect x="44" y="92" width="250" height="6" fill="#1565C0" clip-path="url(#clip-s1)"/>
+      <rect x="44" y="92" width="250" height="174" rx="12" fill="none" stroke="#E2D9CC" stroke-width="1.5"/>
+      <rect x="62" y="114" width="46" height="28" rx="6" fill="#EEF5FF" stroke="#8DB9F2" stroke-width="1"/>
+      <text x="85" y="134" text-anchor="middle" font-size="16" font-weight="700" fill="#124894" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">01</text>
+      <text x="118" y="134" font-size="16" font-weight="500" fill="#475569">油猴脚本注入</text>
+      <text x="62" y="176" font-size="22" font-weight="700" fill="#162033">挂载悬浮控台</text>
+      <text x="62" y="212" font-size="18" fill="#475569">按路由识别目标页</text>
+      <text x="62" y="242" font-size="18" fill="#475569">隔离样式不污染宿主</text>
+    </g>
+
+    <!-- Arrow 1 -> 2 -->
+    <g fill="#9A8B78" stroke="#9A8B78" stroke-width="2.5" stroke-linecap="round">
+      <line x1="302" y1="179" x2="320" y2="179"/>
+      <polygon points="326,179 316,173 316,185" stroke="none"/>
+    </g>
+
+    <!-- ==================== STAGE 02 ==================== -->
+    <g id="stage-2">
+      <rect x="332" y="92" width="250" height="174" rx="12" fill="#FFFFFF"/>
+      <rect x="332" y="92" width="250" height="6" fill="#1565C0" clip-path="url(#clip-s2)"/>
+      <rect x="332" y="92" width="250" height="174" rx="12" fill="none" stroke="#E2D9CC" stroke-width="1.5"/>
+      <rect x="350" y="114" width="46" height="28" rx="6" fill="#EEF5FF" stroke="#8DB9F2" stroke-width="1"/>
+      <text x="373" y="134" text-anchor="middle" font-size="16" font-weight="700" fill="#124894" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">02</text>
+      <text x="406" y="134" font-size="16" font-weight="500" fill="#475569">页面类型分流</text>
+      <text x="350" y="176" font-size="22" font-weight="700" fill="#162033">识别三类业务页</text>
+      <text x="350" y="212" font-size="18" fill="#475569">待办页自动进入口</text>
+      <text x="350" y="242" font-size="18" fill="#475569">串联批量与单签页</text>
+    </g>
+
+    <!-- Arrow 2 -> 3 -->
+    <g fill="#C83E2B" stroke="#C83E2B" stroke-width="2.5" stroke-linecap="round">
+      <line x1="590" y1="179" x2="608" y2="179"/>
+      <polygon points="614,179 604,173 604,185" stroke="none"/>
+    </g>
+
+    <!-- ==================== STAGE 03 (CORE SEALING) ==================== -->
+    <g id="stage-3">
+      <rect x="620" y="92" width="250" height="174" rx="12" fill="#FFFCFB"/>
+      <rect x="620" y="92" width="250" height="6" fill="#C83E2B" clip-path="url(#clip-s3)"/>
+      <rect x="620" y="92" width="250" height="174" rx="12" fill="none" stroke="#E7A49A" stroke-width="1.8"/>
+      <rect x="638" y="114" width="46" height="28" rx="6" fill="#FDF1EE" stroke="#E7A49A" stroke-width="1"/>
+      <text x="661" y="134" text-anchor="middle" font-size="16" font-weight="700" fill="#C83E2B" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">03</text>
+      <text x="694" y="134" font-size="16" font-weight="600" fill="#A93221">核心落章引擎</text>
+      <text x="638" y="176" font-size="22" font-weight="700" fill="#162033">批量勾选与落章</text>
+      <text x="638" y="212" font-size="18" fill="#475569">全选稳态刷新批次</text>
+      <text x="638" y="242" font-size="18" fill="#475569">九宫格 / 锚点 / AI</text>
+    </g>
+
+    <!-- Arrow 3 -> 4 -->
+    <g fill="#9A8B78" stroke="#9A8B78" stroke-width="2.5" stroke-linecap="round">
+      <line x1="878" y1="179" x2="896" y2="179"/>
+      <polygon points="902,179 892,173 892,185" stroke="none"/>
+    </g>
+
+    <!-- ==================== STAGE 04 ==================== -->
+    <g id="stage-4">
+      <rect x="908" y="92" width="248" height="174" rx="12" fill="#FFFFFF"/>
+      <rect x="908" y="92" width="248" height="6" fill="#166534" clip-path="url(#clip-s4)"/>
+      <rect x="908" y="92" width="248" height="174" rx="12" fill="none" stroke="#E2D9CC" stroke-width="1.5"/>
+      <rect x="926" y="114" width="46" height="28" rx="6" fill="#EEFAF2" stroke="#7AD99C" stroke-width="1"/>
+      <text x="949" y="134" text-anchor="middle" font-size="16" font-weight="700" fill="#166534" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">04</text>
+      <text x="982" y="134" font-size="16" font-weight="500" fill="#166534">闭环核验留痕</text>
+      <text x="926" y="176" font-size="22" font-weight="700" fill="#162033">确认切文与留痕</text>
+      <text x="926" y="212" font-size="18" fill="#475569">校验弹窗后切下份</text>
+      <text x="926" y="242" font-size="18" fill="#475569">本地台账与日志导出</text>
+    </g>
+
+    <!-- Dashed Safety Drop Lines from Stages 2, 3, 4 -->
+    <g stroke="#D1A158" stroke-width="1.5" stroke-dasharray="4 3">
+      <line x1="457" y1="266" x2="457" y2="290"/>
+      <line x1="745" y1="266" x2="745" y2="290"/>
+      <line x1="1032" y1="266" x2="1032" y2="290"/>
+    </g>
+
+    <!-- ==================== SAFETY FALLBACK RAIL ==================== -->
+    <g id="safety-rail">
+      <rect x="44" y="290" width="1112" height="62" rx="12" fill="#FFF8EB" stroke="#E5BE7C" stroke-width="1.5"/>
+
+      <!-- Vermilion Seal Tag -->
+      <rect x="58" y="304" width="128" height="34" rx="8" fill="#C83E2B"/>
+      <text x="122" y="327" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">异常安全兜底</text>
+
+      <!-- Guard 1 (centered in 196..506) -->
+      <text x="351" y="327" text-anchor="middle" font-size="18" font-weight="600" fill="#784200">弹窗拦截 / 超时 → 重试并提醒</text>
+      <line x1="508" y1="306" x2="508" y2="336" stroke="#E5BE7C" stroke-width="1.2"/>
+
+      <!-- Guard 2 (centered in 510..854) -->
+      <text x="682" y="327" text-anchor="middle" font-size="18" font-weight="600" fill="#784200">锚点歧义 / 角色冲突 → 停机不猜位</text>
+      <line x1="856" y1="306" x2="856" y2="336" stroke="#E5BE7C" stroke-width="1.2"/>
+
+      <!-- Guard 3 (centered in 858..1146) -->
+      <text x="1002" y="327" text-anchor="middle" font-size="18" font-weight="600" fill="#784200">人工补齐 · 一键导出日志排障</text>
+    </g>
+  </g>
+</svg>

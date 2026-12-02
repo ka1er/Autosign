@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="390" viewBox="0 0 1200 390"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Autosign — PMS 系统自动签章助手</title>
+  <desc id="desc">Autosign 是用于 PMS 电子签章流程的桌面端 Tampermonkey 用户脚本，展示悬浮控台、批量待签单据队列与表格锚点朱砂落章核验画布。</desc>
+
+  <!-- Canvas Base: Warm archival paper with clear border for both light (#ffffff) and dark (#0d1117) GitHub themes -->
+  <rect x="1" y="1" width="1198" height="388" rx="24" fill="#FAF7F2" stroke="#D5C9B8" stroke-width="2"/>
+
+  <!-- Subtle inner archival frame & vermilion registration corner marks -->
+  <rect x="16" y="16" width="1168" height="358" rx="16" fill="none" stroke="#EAE1D3" stroke-width="1"/>
+  <g stroke="#C83E2B" stroke-width="2" fill="none" opacity="0.45" stroke-linecap="round">
+    <path d="M26 42 L26 26 L42 26"/>
+    <path d="M1158 26 L1174 26 L1174 42"/>
+    <path d="M26 348 L26 364 L42 364"/>
+    <path d="M1158 364 L1174 364 L1174 348"/>
+  </g>
+
+  <!-- Vertical editorial divider -->
+  <line x1="560" y1="42" x2="560" y2="348" stroke="#E2D8C8" stroke-width="1.5" stroke-dasharray="4 6"/>
+
+  <!-- ==================== LEFT: IDENTITY & VALUE ==================== -->
+  <g id="hero-identity" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+    <!-- Vermilion Square Seal Emblem -->
+    <g id="seal-emblem">
+      <rect x="56" y="48" width="52" height="52" rx="7" fill="#FDF1EE" stroke="#C83E2B" stroke-width="2.5"/>
+      <rect x="62" y="54" width="40" height="40" rx="3" fill="none" stroke="#C83E2B" stroke-width="1" opacity="0.65"/>
+      <text x="82" y="83" text-anchor="middle" font-size="26" font-weight="800" fill="#C83E2B">签</text>
+    </g>
+
+    <!-- Category Eyebrow Pill -->
+    <rect x="122" y="57" width="290" height="34" rx="17" fill="#FDF1EE" stroke="#E7A49A" stroke-width="1.2"/>
+    <text x="267" y="80" text-anchor="middle" font-size="16" font-weight="600" fill="#A93221">TAMPERMONKEY · PMS 自动化</text>
+
+    <!-- Main Title & Subtitle -->
+    <text x="56" y="164" font-size="56" font-weight="800" fill="#162033" letter-spacing="-1">Autosign</text>
+    <text x="56" y="206" font-size="24" font-weight="700" fill="#C83E2B">PMS 电子签章批量自动化助手</text>
+
+    <!-- Plain-language Value Copy -->
+    <text x="56" y="248" font-size="20" font-weight="400" fill="#334155">串联待办入口、批量勾选、依次切文与落章确认</text>
+    <text x="56" y="280" font-size="20" font-weight="400" fill="#475569">支持九宫格落点、表格锚点匹配与异常安全停机</text>
+
+    <!-- Metadata Pills -->
+    <g id="meta-pills">
+      <rect x="56" y="308" width="154" height="36" rx="8" fill="#EEF5FF" stroke="#8DB9F2" stroke-width="1.2"/>
+      <text x="133" y="332" text-anchor="middle" font-size="16" font-weight="600" fill="#124894">稳定版 v1.1.10</text>
+
+      <rect x="222" y="308" width="166" height="36" rx="8" fill="#FDF1EE" stroke="#E7A49A" stroke-width="1.2"/>
+      <text x="305" y="332" text-anchor="middle" font-size="16" font-weight="600" fill="#A93221">AI 定位 Beta</text>
+
+      <rect x="400" y="308" width="128" height="36" rx="8" fill="#F3EDE2" stroke="#D5C9B8" stroke-width="1.2"/>
+      <text x="464" y="332" text-anchor="middle" font-size="16" font-weight="600" fill="#334155">防误签停机</text>
+    </g>
+  </g>
+
+  <!-- ==================== RIGHT: SEALING WORKBENCH PROOF ==================== -->
+  <g id="hero-workbench" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+    <!-- Top Floating Control Toolbar (faithful to STYLE.md tokens) -->
+    <rect x="588" y="42" width="560" height="52" rx="12" fill="#FFFFFF" stroke="#DCE3EE" stroke-width="1.5"/>
+
+    <!-- Primary Run Button (#1565C0) -->
+    <rect x="600" y="51" width="76" height="34" rx="7" fill="#1565C0"/>
+    <text x="638" y="74" text-anchor="middle" font-size="16" font-weight="600" fill="#FFFFFF">运行</text>
+
+    <!-- Secondary Settings Button -->
+    <rect x="686" y="51" width="72" height="34" rx="7" fill="#FFFFFF" stroke="#7D8DA3" stroke-width="1.2"/>
+    <text x="722" y="74" text-anchor="middle" font-size="16" font-weight="600" fill="#162033">设置</text>
+
+    <!-- Live Status Pill -->
+    <rect x="772" y="51" width="364" height="34" rx="17" fill="#EEFAF2" stroke="#7AD99C" stroke-width="1.2"/>
+    <circle cx="792" cy="68" r="5" fill="#16A34A"/>
+    <text x="808" y="74" font-size="16" font-weight="600" fill="#166534">表格锚点已命中 · 准备落章确认</text>
+
+    <!-- Sub-panel A: Batch Document Queue -->
+    <rect x="588" y="108" width="256" height="240" rx="12" fill="#FFFFFF" stroke="#E2D9CC" stroke-width="1.5"/>
+    <path d="M588 120 Q588 108 600 108 L832 108 Q844 108 844 120 L844 148 L588 148 Z" fill="#F7F3EC"/>
+    <line x1="588" y1="148" x2="844" y2="148" stroke="#E8DFD1" stroke-width="1.2"/>
+    <text x="604" y="135" font-size="18" font-weight="700" fill="#162033">待签队列</text>
+    <text x="828" y="135" text-anchor="end" font-size="16" font-weight="600" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">2 / 3</text>
+
+    <!-- Queue Row 1: Completed -->
+    <rect x="598" y="160" width="236" height="50" rx="8" fill="#F8FCF9" stroke="#CFEAD7" stroke-width="1.2"/>
+    <circle cx="617" cy="185" r="8" fill="#166534"/>
+    <path d="M613 185 L616 188 L622 182" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="634" y="191" font-size="18" font-weight="600" fill="#162033">交底记录 01</text>
+    <rect x="754" y="170" width="70" height="30" rx="15" fill="#EEFAF2" stroke="#7AD99C" stroke-width="1"/>
+    <text x="789" y="191" text-anchor="middle" font-size="16" font-weight="600" fill="#166534">已签</text>
+
+    <!-- Queue Row 2: Active Sealing -->
+    <rect x="598" y="220" width="236" height="54" rx="8" fill="#FDF6F4" stroke="#C83E2B" stroke-width="1.5"/>
+    <circle cx="617" cy="247" r="6" fill="#C83E2B"/>
+    <text x="634" y="253" font-size="18" font-weight="700" fill="#162033">签章表单 02</text>
+    <rect x="754" y="232" width="70" height="30" rx="15" fill="#FDF1EE" stroke="#E7A49A" stroke-width="1"/>
+    <text x="789" y="253" text-anchor="middle" font-size="16" font-weight="600" fill="#C83E2B">落章</text>
+
+    <!-- Queue Row 3: Pending Verification -->
+    <rect x="598" y="284" width="236" height="50" rx="8" fill="#FAF8F4" stroke="#E5DCCE" stroke-width="1.2"/>
+    <circle cx="617" cy="309" r="6" fill="#FFF8EB" stroke="#A15C00" stroke-width="1.8"/>
+    <text x="634" y="315" font-size="18" font-weight="500" fill="#475569">勘察报告 03</text>
+    <rect x="754" y="294" width="70" height="30" rx="15" fill="#FFF8EB" stroke="#E5BE7C" stroke-width="1"/>
+    <text x="789" y="315" text-anchor="middle" font-size="16" font-weight="600" fill="#8A4B00">待检</text>
+
+    <!-- Sub-panel B: PDF Canvas & Vermilion Seal Preview -->
+    <rect x="858" y="108" width="290" height="240" rx="12" fill="#FFFFFF" stroke="#E2D9CC" stroke-width="1.5"/>
+    <path d="M858 120 Q858 108 870 108 L1136 108 Q1148 108 1148 120 L1148 148 L858 148 Z" fill="#F7F3EC"/>
+    <line x1="858" y1="148" x2="1148" y2="148" stroke="#E8DFD1" stroke-width="1.2"/>
+    <text x="874" y="135" font-size="18" font-weight="700" fill="#162033">签章核验画布</text>
+    <text x="1132" y="135" text-anchor="end" font-size="16" font-weight="600" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">P.2</text>
+
+    <!-- Simulated PDF Sheet -->
+    <rect x="872" y="158" width="262" height="134" rx="6" fill="#FCFBF8" stroke="#DDD4C6" stroke-width="1.2"/>
+    <!-- Simulated Header Lines -->
+    <rect x="886" y="168" width="118" height="5" rx="2.5" fill="#DDD4C6"/>
+    <rect x="886" y="179" width="232" height="4" rx="2" fill="#EBE3D6"/>
+
+    <!-- Signature Table Grid: Row 1 (设计方 active) + Row 2 (监理方 untouched) -->
+    <rect x="886" y="191" width="234" height="91" fill="#FFFFFF" stroke="#CBC0B0" stroke-width="1.2"/>
+    <line x1="886" y1="246" x2="1120" y2="246" stroke="#CBC0B0" stroke-width="1.2"/>
+    <line x1="972" y1="191" x2="972" y2="282" stroke="#CBC0B0" stroke-width="1.2"/>
+
+    <!-- Row 1: 设计方 (Matched & Stamped) -->
+    <text x="929" y="225" text-anchor="middle" font-size="18" font-weight="600" fill="#162033">设计方</text>
+    <rect x="981" y="197" width="130" height="43" rx="5" fill="#EEF5FF" fill-opacity="0.65" stroke="#1565C0" stroke-width="1.5" stroke-dasharray="5 3"/>
+    <!-- Separated Crosshair Reticle -->
+    <g stroke="#1565C0" stroke-width="1.8" stroke-linecap="round">
+      <line x1="1006" y1="219" x2="1030" y2="219"/>
+      <line x1="1018" y1="207" x2="1018" y2="231"/>
+      <circle cx="1018" cy="219" r="4.5" fill="#FFFFFF" stroke="#1565C0" stroke-width="1.8"/>
+    </g>
+    <!-- Vermilion Stamp Seal -->
+    <g transform="rotate(-6 1082 219)">
+      <rect x="1064" y="201" width="36" height="36" rx="4" fill="#FDF1EE" stroke="#C83E2B" stroke-width="2"/>
+      <rect x="1068" y="205" width="28" height="28" rx="2" fill="none" stroke="#C83E2B" stroke-width="0.9" opacity="0.65"/>
+      <text x="1082" y="225" text-anchor="middle" font-size="18" font-weight="800" fill="#C83E2B">章</text>
+    </g>
+
+    <!-- Row 2: 监理方 (Empty / Protected from mis-stamping) -->
+    <text x="929" y="270" text-anchor="middle" font-size="18" font-weight="500" fill="#64748B">监理方</text>
+    <line x1="996" y1="264" x2="1096" y2="264" stroke="#E2D9CC" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+    <!-- Separated Bottom Verification Nameplate (STYLE.md anti-occlusion rule) -->
+    <rect x="872" y="302" width="262" height="34" rx="8" fill="#EEF5FF" stroke="#8DB9F2" stroke-width="1.2"/>
+    <text x="1003" y="325" text-anchor="middle" font-size="16" font-weight="600" fill="#124894">落点锁定 · 隔离他方栏位</text>
+  </g>
+</svg>
