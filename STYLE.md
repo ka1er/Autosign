@@ -34,7 +34,8 @@
 ## 3. 布局、无障碍与动效硬参数
 
 - **禁止卡片套卡片**：设置面板内部各区块用 `1px solid var(--as-border)` 分隔线与浅底区分，不嵌套多层圆角卡片。
-- **数字等宽**：步进器数值使用 `font-variant-numeric: tabular-nums`。
+- **数字等宽**：步进器数值与顶部固定进度小胶囊（`.as-progress-pill`，如 `已签 12/45`、`已签 12/45 (+5)`）统一使用 `font-variant-numeric: tabular-nums`。
+- **虚拟落点预览**：在签字页切换九宫格位置时，通过独立固定层 `.as-pos-preview`（`pointer-events: none`）在画布上展示 2 秒半透明虚线框与铭牌，不改写宿主元素定位，切选项/关面板/开始运行时立即清除。
 - **可关闭与防遮挡**：设置面板顶部带固定标题栏与 44×44 扩展热区关闭按钮（`×`），支持 `Escape` 与点击外部关闭，打开时按工具栏实测底部位置动态定位 `top` 与 `max-height: calc(100dvh - ...)`，避免窄桌面折行重叠；禁止使用 `100vw`。
 - **动效限制**：仅过渡 `background-color`、`border-color`、`color`、`transform`，时长 `--as-dur-micro: 100ms` / `--as-dur-short: 160ms`，缓动 `cubic-bezier(0.2, 0, 0, 1)`，并支持 `@media (prefers-reduced-motion: reduce)` 关闭全部过渡与位移。
 

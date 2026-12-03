@@ -22,6 +22,9 @@
     const SIGN_POSITION_KEY = 'autoSignPosition';
     const QUERY_INTERVAL_KEY = 'autoSignQueryIntervalSeconds';
     const NEXT_FILE_TIMEOUT_KEY = 'autoSignNextFileTimeoutMinutes';
+    const PAUSE_KEYWORDS_KEY = 'autoSignPauseKeywords';
+    const SOUND_ENABLED_KEY = 'autoSignSoundEnabled';
+    const RUN_PROGRESS_KEY = 'autoSignRunProgress';
     const AUTO_SIGN_STATE_KEY = 'autoSignState';
     const BATCH_SUBMITTED_KEY = 'autoSignBatchSubmittedOnce';
     const AUTO_SIGN_LOG_KEY = 'autoSignRecentLogs';
@@ -34,6 +37,7 @@
     const DEFAULT_NEXT_FILE_TIMEOUT_MINUTES = 5;
     const MIN_NEXT_FILE_TIMEOUT_MINUTES = 1;
     const MAX_NEXT_FILE_TIMEOUT_MINUTES = 10;
+    const POSITION_PREVIEW_DURATION_MS = 2000;
     const ENTRY_FLOW_READY_TIMEOUT_MS = 120000;
     const PROCESS_BUTTON_WAIT_TIMEOUT_MS = 120000;
 
@@ -471,9 +475,130 @@
     font-size: 12px;
     line-height: 1.5;
 }
+[data-theme="autosign"] .as-progress-pill {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 0 var(--as-space-3);
+    border: 1px solid var(--as-idle-border);
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-idle-soft);
+    color: var(--as-idle-ink);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+[data-theme="autosign"] .as-progress-pill[data-progress-state="active"] {
+    background-color: var(--as-primary-soft);
+    border-color: var(--as-primary-border);
+    color: var(--as-primary-soft-ink);
+}
+[data-theme="autosign"] .as-progress-pill[data-progress-state="completed"] {
+    background-color: var(--as-success-soft);
+    border-color: var(--as-success-border);
+    color: var(--as-success-ink);
+}
+[data-theme="autosign"] .as-input {
+    width: 100%;
+    height: 32px;
+    margin: 0;
+    padding: 0 var(--as-space-2);
+    border: 1px solid var(--as-border-control);
+    border-radius: var(--as-radius-sm);
+    background-color: var(--as-surface);
+    box-shadow: none;
+    color: var(--as-ink);
+    font-size: 12px;
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+    transition: background-color var(--as-dur-short) var(--as-ease-out),
+        border-color var(--as-dur-short) var(--as-ease-out);
+}
+[data-theme="autosign"] .as-input:focus-visible {
+    outline-color: var(--as-focus);
+    border-color: var(--as-focus);
+}
+[data-theme="autosign"] .as-input:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    background-color: var(--as-surface-subtle);
+}
+[data-theme="autosign"] .as-checkbox-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--as-space-2);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--as-ink);
+    cursor: pointer;
+    user-select: none;
+}
+[data-theme="autosign"] .as-checkbox-label:has(.as-checkbox:disabled) {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+[data-theme="autosign"] .as-checkbox {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--as-primary);
+    cursor: pointer;
+}
+[data-theme="autosign"] .as-checkbox:focus-visible {
+    outline: 2px solid var(--as-focus);
+    outline-offset: 2px;
+}
+[data-theme="autosign"] .as-checkbox:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+[data-theme="autosign"].as-pos-preview {
+    position: fixed;
+    z-index: 10000;
+    width: 88px;
+    height: 44px;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+}
+[data-theme="autosign"] .as-pos-preview-box {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border: 2px dashed var(--as-primary);
+    border-radius: var(--as-radius-sm);
+    background-color: var(--as-primary-soft);
+    opacity: 0.88;
+}
+[data-theme="autosign"] .as-pos-preview-dot {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-danger);
+    transform: translate(-50%, -50%);
+}
+[data-theme="autosign"] .as-pos-preview-label {
+    position: absolute;
+    top: calc(100% + var(--as-space-1));
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px var(--as-space-2);
+    border: 1px solid var(--as-primary-border);
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-surface);
+    color: var(--as-primary-soft-ink);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: var(--as-shadow-dock);
+}
 @media (prefers-reduced-motion: reduce) {
     [data-theme="autosign"] .as-btn,
-    [data-theme="autosign"] .as-close-btn {
+    [data-theme="autosign"] .as-close-btn,
+    [data-theme="autosign"] .as-input {
         transition: none;
     }
     [data-theme="autosign"] .as-btn:active:not(:disabled),
@@ -490,7 +615,9 @@
     let activeRunToken = 0;
     let currentProcessingFile = null;
     let statusBadge = null;
+    let progressBadge = null;
     let settingsListenerTimer = null;
+    let posPreviewTimer = null;
     let screenWakeLock = null;
     let wakeLockRequestPending = false;
     let attentionFlashTimer = null;
@@ -633,6 +760,211 @@
 
     function getNextFileTimeoutMs() {
         return getNextFileTimeoutMinutes() * 60 * 1000;
+    }
+
+    function parsePauseKeywords(raw) {
+        const parts = String(raw || '')
+            .split(/[,，、;；\n]+/)
+            .map(item => item.trim())
+            .filter(Boolean);
+        return Array.from(new Set(parts));
+    }
+
+    function getPauseKeywordsRaw() {
+        return String(readGmValue(PAUSE_KEYWORDS_KEY, '') || '');
+    }
+
+    function getPauseKeywords() {
+        return parsePauseKeywords(getPauseKeywordsRaw());
+    }
+
+    function setPauseKeywords(raw) {
+        const normalizedList = parsePauseKeywords(raw);
+        const normalizedText = normalizedList.join(', ');
+        writeGmValue(PAUSE_KEYWORDS_KEY, normalizedText);
+        return normalizedList;
+    }
+
+    function isSoundEnabled() {
+        return readGmValue(SOUND_ENABLED_KEY, true) !== false;
+    }
+
+    function setSoundEnabled(enabled) {
+        const next = Boolean(enabled);
+        writeGmValue(SOUND_ENABLED_KEY, next);
+        return next;
+    }
+
+    function createEmptyRunProgress(active = false) {
+        return {
+            active: Boolean(active),
+            initialTotal: null,
+            signedCount: 0,
+            addedCount: 0,
+            batchIndex: 0,
+            batchTotal: 0,
+            batchSigned: 0,
+            fromSinglePage: false,
+            pausedByKeyword: false,
+            completed: false
+        };
+    }
+
+    function normalizeRunProgress(raw) {
+        if (!raw || typeof raw !== 'object') return createEmptyRunProgress(false);
+        const initialTotal = Number.isInteger(raw.initialTotal) && raw.initialTotal > 0 ? raw.initialTotal : null;
+        return {
+            active: Boolean(raw.active),
+            initialTotal,
+            signedCount: Number.isInteger(raw.signedCount) && raw.signedCount >= 0 ? raw.signedCount : 0,
+            addedCount: Number.isInteger(raw.addedCount) && raw.addedCount >= 0 ? raw.addedCount : 0,
+            batchIndex: Number.isInteger(raw.batchIndex) && raw.batchIndex >= 0 ? raw.batchIndex : 0,
+            batchTotal: Number.isInteger(raw.batchTotal) && raw.batchTotal >= 0 ? raw.batchTotal : 0,
+            batchSigned: Number.isInteger(raw.batchSigned) && raw.batchSigned >= 0 ? raw.batchSigned : 0,
+            fromSinglePage: Boolean(raw.fromSinglePage),
+            pausedByKeyword: Boolean(raw.pausedByKeyword),
+            completed: Boolean(raw.completed)
+        };
+    }
+
+    function getRunProgress() {
+        return normalizeRunProgress(readGmValue(RUN_PROGRESS_KEY, null));
+    }
+
+    function saveRunProgress(progress) {
+        const normalized = normalizeRunProgress(progress);
+        writeGmValue(RUN_PROGRESS_KEY, normalized);
+        renderRunProgressBadge(normalized);
+        return normalized;
+    }
+
+    function resetRunProgressForNewRun() {
+        return saveRunProgress(createEmptyRunProgress(true));
+    }
+
+    function syncBatchProgressTotal(currentRemaining) {
+        if (!Number.isInteger(currentRemaining) || currentRemaining <= 0) return getRunProgress();
+        const progress = getRunProgress();
+        progress.active = true;
+        progress.pausedByKeyword = false;
+        progress.completed = false;
+        if (progress.initialTotal === null) {
+            progress.initialTotal = currentRemaining;
+            progress.addedCount = 0;
+        } else {
+            const estimatedTotal = progress.signedCount + currentRemaining;
+            const delta = Math.max(0, estimatedTotal - progress.initialTotal);
+            progress.addedCount = Math.max(progress.addedCount, delta);
+        }
+        return saveRunProgress(progress);
+    }
+
+    function recordBatchSubmittedProgress(selectedCount) {
+        const progress = getRunProgress();
+        progress.active = true;
+        progress.pausedByKeyword = false;
+        progress.completed = false;
+        progress.batchIndex += 1;
+        progress.batchTotal = Number.isInteger(selectedCount) && selectedCount > 0 ? selectedCount : 0;
+        progress.batchSigned = 0;
+        return saveRunProgress(progress);
+    }
+
+    function ensureSignaturePageProgressInitialized(pendingCount) {
+        const count = Number.isInteger(pendingCount) && pendingCount > 0 ? pendingCount : 0;
+        if (count === 0) return getRunProgress();
+        const progress = getRunProgress();
+        let changed = false;
+        if (progress.initialTotal === null) {
+            progress.initialTotal = count;
+            progress.addedCount = 0;
+            progress.batchIndex = 1;
+            progress.batchTotal = count;
+            progress.batchSigned = 0;
+            progress.fromSinglePage = true;
+            changed = true;
+        } else if (progress.batchTotal === 0) {
+            progress.batchTotal = count;
+            progress.batchSigned = 0;
+            changed = true;
+        }
+        if (!progress.active || progress.completed || progress.pausedByKeyword) {
+            progress.active = true;
+            progress.completed = false;
+            progress.pausedByKeyword = false;
+            changed = true;
+        }
+        return changed ? saveRunProgress(progress) : progress;
+    }
+
+    function resumeRunProgressAfterKeywordPause(remainingPending) {
+        const progress = getRunProgress();
+        if (progress.batchTotal > 0 && Number.isInteger(remainingPending) && remainingPending >= 0) {
+            const observedBatchDone = Math.max(0, progress.batchTotal - remainingPending);
+            const manualDelta = Math.max(0, observedBatchDone - progress.batchSigned);
+            progress.signedCount += manualDelta;
+            progress.batchSigned += manualDelta;
+        }
+        progress.active = true;
+        progress.pausedByKeyword = false;
+        progress.completed = false;
+        return saveRunProgress(progress);
+    }
+
+    function incrementRunProgressSigned() {
+        const progress = getRunProgress();
+        progress.signedCount += 1;
+        progress.batchSigned += 1;
+        return saveRunProgress(progress);
+    }
+
+    function markRunProgressCompleted() {
+        const progress = getRunProgress();
+        progress.active = false;
+        progress.pausedByKeyword = false;
+        progress.completed = true;
+        return saveRunProgress(progress);
+    }
+
+    function markRunProgressStopped(pausedByKeyword = false) {
+        const progress = getRunProgress();
+        if (!progress.active && progress.pausedByKeyword === pausedByKeyword) return progress;
+        progress.active = false;
+        progress.pausedByKeyword = Boolean(pausedByKeyword);
+        return saveRunProgress(progress);
+    }
+
+    function formatRunProgressText(progress) {
+        const p = normalizeRunProgress(progress);
+        if (p.initialTotal !== null) {
+            const base = `已签 ${p.signedCount}/${p.initialTotal}`;
+            return p.addedCount > 0 ? `${base} (+${p.addedCount})` : base;
+        }
+        if (p.signedCount > 0) {
+            return `已签 ${p.signedCount}`;
+        }
+        if (p.active) {
+            return '统计中...';
+        }
+        return '';
+    }
+
+    function formatRunProgressTitle(progress) {
+        const p = normalizeRunProgress(progress);
+        const parts = [];
+        if (p.batchIndex > 0 && p.batchTotal > 0) {
+            parts.push(`第 ${p.batchIndex} 批（本批已签 ${p.batchSigned}/${p.batchTotal}）`);
+        }
+        if (p.initialTotal !== null) {
+            parts.push(`初始总数 ${p.initialTotal} 份`);
+        }
+        if (p.addedCount > 0) {
+            parts.push(`运行期间新增 ${p.addedCount} 份`);
+        }
+        if (p.completed) {
+            parts.push('本轮已全部清空');
+        }
+        return parts.join('，') || '本轮签章进度';
     }
 
     function normalizeAutoSignState(state) {
@@ -792,6 +1124,9 @@
                 `签章位置：${getSignPositionLabel(getSignPositionMode())}`,
                 `查询间隔：${getQueryIntervalSeconds()} 秒`,
                 `文件加载超时：${getNextFileTimeoutMinutes()} 分钟`,
+                `暂停关键词数：${getPauseKeywords().length} 个`,
+                `轻提示音：${isSoundEnabled() ? '开启' : '静音'}`,
+                `本轮进度：${formatRunProgressText(getRunProgress()) || '未开始'}`,
                 `批次已提交标记：${hasSubmittedBatchOnce() ? '是' : '否'}`,
                 '',
                 '最近日志：',
@@ -1078,12 +1413,58 @@
         }
     }
 
-    function notifyAttention(message) {
-        addAutoSignLog(message, 'error');
-        addAutoSignEvent('attention_required', { message }, 'error');
+    function playNotificationSound(kind = 'complete') {
+        if (!isSoundEnabled()) return;
+        let ctx = null;
         try {
-            if (typeof alert === 'function') alert(message);
-        } catch (e) {}
+            const AudioCtx = window.AudioContext;
+            if (typeof AudioCtx !== 'function') return;
+            ctx = new AudioCtx();
+            if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+                Promise.resolve(ctx.resume()).catch(() => {});
+            }
+            const notes = kind === 'attention'
+                ? [{ freq: 440, delay: 0, duration: 0.14 }, { freq: 349.23, delay: 0.18, duration: 0.16 }]
+                : [{ freq: 523.25, delay: 0, duration: 0.12 }, { freq: 659.25, delay: 0.14, duration: 0.16 }];
+            const now = ctx.currentTime || 0;
+            notes.forEach(note => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(note.freq, now + note.delay);
+                gain.gain.setValueAtTime(0.08, now + note.delay);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + note.delay + note.duration);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now + note.delay);
+                osc.stop(now + note.delay + note.duration);
+            });
+            const closingCtx = ctx;
+            setTimeout(() => {
+                Promise.resolve(closingCtx.close?.()).catch(() => {});
+            }, 600);
+        } catch (e) {
+            if (ctx) {
+                Promise.resolve(ctx.close?.()).catch(() => {});
+            }
+            console.warn('playNotificationSound failed:', e);
+        }
+    }
+
+    function notifyAttention(message, options = {}) {
+        const showAlert = options.showAlert !== false;
+        const skipLog = options.skipLog === true;
+        const notificationTitle = options.notificationTitle || '签章需要人工介入';
+        if (!skipLog) {
+            addAutoSignLog(message, showAlert ? 'error' : 'status');
+        }
+        addAutoSignEvent('attention_required', { message, showAlert }, showAlert ? 'error' : 'warn');
+        playNotificationSound('attention');
+        if (showAlert) {
+            try {
+                if (typeof alert === 'function') alert(message);
+            } catch (e) {}
+        }
         try {
             stopAttentionFlash();
             attentionOriginalTitle = document.title;
@@ -1096,7 +1477,7 @@
         } catch (e) {}
         try {
             if (window.Notification && Notification.permission === 'granted') {
-                new Notification('签章需要人工介入', { body: message });
+                new Notification(notificationTitle, { body: message });
             } else if (window.Notification && Notification.permission !== 'denied') {
                 Notification.requestPermission();
             }
@@ -1147,6 +1528,89 @@
         } catch (e) {}
     }
 
+    function renderRunProgressBadge(progressOverride = null) {
+        try {
+            const badge = document.querySelector('span[data-auto-sign-progress]') || progressBadge;
+            if (!badge) return;
+            const progress = progressOverride ? normalizeRunProgress(progressOverride) : getRunProgress();
+            const text = formatRunProgressText(progress);
+            if (!text) {
+                badge.style.display = 'none';
+                badge.textContent = '';
+                badge.removeAttribute('data-progress-state');
+                badge.title = '';
+                return;
+            }
+            const state = progress.completed ? 'completed' : (progress.active ? 'active' : 'idle');
+            badge.style.display = 'inline-flex';
+            badge.setAttribute('data-progress-state', state);
+            badge.textContent = text;
+            badge.title = formatRunProgressTitle(progress);
+        } catch (e) {}
+    }
+
+    function clearSignPositionPreview() {
+        if (posPreviewTimer !== null) {
+            clearTimeout(posPreviewTimer);
+            posPreviewTimer = null;
+        }
+        document.querySelectorAll('div[data-auto-sign-pos-preview]').forEach(el => el.remove());
+    }
+
+    function showSignPositionPreview(mode) {
+        clearSignPositionPreview();
+        if (getPageType() !== 'signature') return null;
+        const canvas = Array.from(document.querySelectorAll(SELECTORS.signatureCanvas)).find(isElementVisible);
+        if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return null;
+
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return null;
+
+        const isRandom = mode === 'random';
+        const effectiveMode = isRandom
+            ? RANDOM_SIGN_POSITION_MODES[Math.floor(Math.random() * RANDOM_SIGN_POSITION_MODES.length)]
+            : mode;
+        const pos = calculateFixedSignPosition(rect, effectiveMode, rect.width * 0.05, rect.height * 0.05);
+        const vpW = (typeof window.innerWidth === 'number' && window.innerWidth > 0) ? window.innerWidth : 1280;
+        const vpH = (typeof window.innerHeight === 'number' && window.innerHeight > 0) ? window.innerHeight : 800;
+        const clampedX = Math.min(Math.max(Math.round(pos.x), 56), Math.max(56, vpW - 56));
+        const clampedY = Math.min(Math.max(Math.round(pos.y), 44), Math.max(44, vpH - 44));
+
+        ensureAutoSignStyles();
+        const preview = document.createElement('div');
+        preview.setAttribute('data-auto-sign-pos-preview', 'true');
+        preview.setAttribute('data-theme', 'autosign');
+        preview.setAttribute('aria-hidden', 'true');
+        preview.className = 'as-pos-preview';
+        preview.style.left = `${clampedX}px`;
+        preview.style.top = `${clampedY}px`;
+
+        const box = document.createElement('div');
+        box.className = 'as-pos-preview-box';
+        const dot = document.createElement('span');
+        dot.className = 'as-pos-preview-dot';
+        box.appendChild(dot);
+
+        const label = document.createElement('span');
+        label.className = 'as-pos-preview-label';
+        const labelName = getSignPositionLabel(effectiveMode);
+        label.textContent = isRandom ? `随机示例：${labelName}` : `预计落点：${labelName}`;
+
+        const host = document.body || document.documentElement;
+        if (!host) return null;
+
+        preview.appendChild(box);
+        preview.appendChild(label);
+        host.appendChild(preview);
+
+        posPreviewTimer = setTimeout(() => {
+            posPreviewTimer = null;
+            preview.remove();
+        }, POSITION_PREVIEW_DURATION_MS);
+
+        return preview;
+    }
+
     function createControlButton() {
         const toolbar = getControlToolbar();
         let button = document.querySelector('button[data-auto-sign-control]');
@@ -1165,9 +1629,7 @@
                 } else {
                     addAutoSignEvent('manual_start_click', { running: currentRunning }, 'info');
                     manualStopped = false;
-                    resetBatchSubmitted();
                     resetSignEntryClickedFlags();
-                    clearLocalSignedFileMarkers();
                     startProcess({ forceFromManualStart: true });
                 }
             };
@@ -1175,6 +1637,19 @@
         }
 
         createSettingsButton(toolbar);
+
+        const existingProgress = document.querySelector('span[data-auto-sign-progress]');
+        if (!existingProgress || (progressBadge && !progressBadge.isConnected)) {
+            progressBadge = document.createElement('span');
+            progressBadge.setAttribute('data-auto-sign-progress', 'true');
+            progressBadge.className = 'as-progress-pill';
+            progressBadge.style.display = 'none';
+            toolbar.appendChild(progressBadge);
+            renderRunProgressBadge();
+        } else {
+            progressBadge = existingProgress;
+            renderRunProgressBadge();
+        }
 
         const existingBadge = document.querySelector('span[data-auto-sign-status]');
         if (!existingBadge || (statusBadge && !statusBadge.isConnected)) {
@@ -1230,8 +1705,8 @@
     function setSettingsDisabledState(running) {
         const disabledHint = document.querySelector('div[data-auto-sign-settings-running-hint]');
         updateSignPositionButtons();
-        document.querySelectorAll('[data-auto-sign-stepper-btn]').forEach(btn => {
-            btn.disabled = running === true;
+        document.querySelectorAll('[data-auto-sign-stepper-btn], [data-auto-sign-config-control]').forEach(ctrl => {
+            ctrl.disabled = running === true;
         });
         if (disabledHint) {
             disabledHint.style.display = running ? 'block' : 'none';
@@ -1254,10 +1729,26 @@
         }
     }
 
+    function flushPauseKeywordsInput(panel) {
+        if (!panel || isAutoSignRunningState()) return;
+        const pauseInput = panel.querySelector('input[data-auto-sign-pause-keywords]');
+        if (!pauseInput) return;
+        const prevRaw = getPauseKeywordsRaw();
+        const list = setPauseKeywords(pauseInput.value);
+        const nextRaw = list.join(', ');
+        if (nextRaw !== prevRaw) {
+            setStatus(list.length ? `已设置 ${list.length} 个暂停关键词` : '已清空暂停关键词', 'idle');
+        }
+    }
+
     function closeSettingsPanel() {
         clearPendingSettingsListeners();
+        clearSignPositionPreview();
         const panel = document.querySelector('div[data-auto-sign-settings-panel]');
-        if (panel) panel.remove();
+        if (panel) {
+            flushPauseKeywordsInput(panel);
+            panel.remove();
+        }
         const settingsButton = document.querySelector('button[data-auto-sign-settings]');
         if (settingsButton) {
             settingsButton.setAttribute('aria-expanded', 'false');
@@ -1412,6 +1903,7 @@
                 }
                 setSignPositionMode(option.value);
                 updateSignPositionButtons();
+                showSignPositionPreview(option.value);
                 setStatus(`已选择签字位置：${option.label}`, 'idle');
             };
             return item;
@@ -1462,6 +1954,67 @@
             }
         });
 
+        const pauseSection = document.createElement('div');
+        pauseSection.className = 'as-section';
+        const pauseLabel = document.createElement('div');
+        pauseLabel.className = 'as-section-title';
+        pauseLabel.textContent = '遇关键词暂停手签';
+        const pauseInput = document.createElement('input');
+        pauseInput.type = 'text';
+        pauseInput.setAttribute('data-auto-sign-pause-keywords', 'true');
+        pauseInput.setAttribute('data-auto-sign-config-control', 'true');
+        pauseInput.setAttribute('aria-label', '遇关键词暂停手签');
+        pauseInput.setAttribute('autocomplete', 'off');
+        pauseInput.className = 'as-input';
+        pauseInput.placeholder = '如：勘察报告,交底（留空则全部自动签）';
+        pauseInput.value = getPauseKeywordsRaw();
+        pauseInput.oninput = () => {
+            if (isAutoSignRunningState()) return;
+            setPauseKeywords(pauseInput.value);
+        };
+        const savePauseInput = () => {
+            if (isAutoSignRunningState()) return;
+            const prevRaw = getPauseKeywordsRaw();
+            const list = setPauseKeywords(pauseInput.value);
+            const nextRaw = list.join(', ');
+            pauseInput.value = nextRaw;
+            if (nextRaw !== prevRaw) {
+                setStatus(list.length ? `已设置 ${list.length} 个暂停关键词` : '已清空暂停关键词', 'idle');
+            }
+        };
+        pauseInput.onchange = savePauseInput;
+        pauseInput.onblur = savePauseInput;
+        const pauseHelp = document.createElement('div');
+        pauseHelp.className = 'as-help';
+        pauseHelp.textContent = '文件名命中任意关键词时暂停并提示音提醒，由你手动落章；多个词用逗号分隔。';
+        pauseSection.appendChild(pauseLabel);
+        pauseSection.appendChild(pauseInput);
+        pauseSection.appendChild(pauseHelp);
+
+        const soundSection = document.createElement('div');
+        soundSection.className = 'as-section';
+        const soundLabel = document.createElement('label');
+        soundLabel.className = 'as-checkbox-label';
+        const soundCheckbox = document.createElement('input');
+        soundCheckbox.type = 'checkbox';
+        soundCheckbox.setAttribute('data-auto-sign-sound-toggle', 'true');
+        soundCheckbox.setAttribute('data-auto-sign-config-control', 'true');
+        soundCheckbox.className = 'as-checkbox';
+        soundCheckbox.checked = isSoundEnabled();
+        soundCheckbox.onchange = () => {
+            if (isAutoSignRunningState()) {
+                soundCheckbox.checked = isSoundEnabled();
+                return;
+            }
+            const next = setSoundEnabled(soundCheckbox.checked);
+            setStatus(next ? '已开启完成与暂停轻提示音' : '已关闭轻提示音', 'idle');
+        };
+        const soundText = document.createElement('span');
+        soundText.textContent = '完成或暂停时播放轻提示音';
+        soundLabel.appendChild(soundCheckbox);
+        soundLabel.appendChild(soundText);
+        soundSection.appendChild(soundLabel);
+
         const feedbackSection = document.createElement('div');
         feedbackSection.className = 'as-section';
         const feedbackLabel = document.createElement('div');
@@ -1487,8 +2040,10 @@
 
         panel.appendChild(header);
         panel.appendChild(positionSection);
+        panel.appendChild(pauseSection);
         panel.appendChild(querySection);
         panel.appendChild(timeoutSection);
+        panel.appendChild(soundSection);
         panel.appendChild(feedbackSection);
         panel.appendChild(disabledHint);
         document.body.appendChild(panel);
@@ -1511,9 +2066,11 @@
 
     function removeControlUi() {
         closeSettingsPanel();
+        clearSignPositionPreview();
         const toolbar = document.querySelector('div[data-auto-sign-toolbar]');
         if (toolbar) toolbar.remove();
         statusBadge = null;
+        progressBadge = null;
     }
 
     function syncControlVisibility() {
@@ -1717,6 +2274,7 @@
         } catch (error) {
             console.error('初始化流程出错:', error);
             if (isRunActive(runToken)) {
+                playNotificationSound('attention');
                 stopProcess({ statusText: '待办流程异常，已停止，请检查页面状态', statusType: 'error' });
             }
             return false;
@@ -2007,7 +2565,18 @@
                 if (!isRunActive(runToken)) return false;
                 if (totalCount === 0) {
                     await closeBatchDialog(dialog, runToken);
-                    stopProcess({ statusText: '没有检测到待签文件，已停止', statusType: 'idle' });
+                    const finishedProgress = markRunProgressCompleted();
+                    const completedText = finishedProgress.signedCount > 0
+                        ? '待签已全部清空，已停止'
+                        : '没有检测到待签文件，已停止';
+                    if (finishedProgress.signedCount > 0) {
+                        playNotificationSound('complete');
+                    }
+                    stopProcess({
+                        statusText: completedText,
+                        statusType: finishedProgress.signedCount > 0 ? 'success' : 'idle',
+                        keepCompletedProgress: true
+                    });
                     return true;
                 }
                 if (totalCount === null) {
@@ -2015,6 +2584,8 @@
                     if (!(await sleepCancelable(500, runToken))) return false;
                     continue;
                 }
+
+                syncBatchProgressTotal(totalCount);
 
                 setStatus('正在勾选待签章文件...');
                 await waitForElement(SELECTORS.batchDialogBodyCheckbox, 15000, true, runToken, dialog);
@@ -2059,6 +2630,7 @@
                     continue;
                 }
 
+                recordBatchSubmittedProgress(selectedCount);
                 markBatchSubmitted({
                     totalCount,
                     selectedCount,
@@ -2079,6 +2651,7 @@
         } catch (error) {
             console.error('批量签章页面处理出错:', error);
             if (isRunActive(runToken)) {
+                playNotificationSound('attention');
                 stopProcess({ statusText: '批量签章处理异常，已停止，请检查页面状态', statusType: 'error' });
             }
             return false;
@@ -2135,10 +2708,13 @@
         const existing = getCurrentProcessingFile();
         if (existing) return existing;
         const files = Array.from(document.querySelectorAll(SELECTORS.fileListItem));
+        const hasAnyStatusBox = files.some(file => !!file.querySelector('.status-box'));
         const selectedPending = files.find(file => isFileItemSelected(file) && file.querySelector(SELECTORS.pendingStatus) && !isLocallySignedFile(file));
-        const selectedAny = files.find(file => isFileItemSelected(file) && !isLocallySignedFile(file));
         const firstPending = files.find(file => file.querySelector(SELECTORS.pendingStatus) && !isLocallySignedFile(file));
-        const bound = selectedPending || selectedAny || firstPending || null;
+        const selectedAny = !hasAnyStatusBox
+            ? files.find(file => isFileItemSelected(file) && !isLocallySignedFile(file))
+            : null;
+        const bound = selectedPending || firstPending || selectedAny || null;
         if (bound) {
             setCurrentProcessingFile(bound, 'initial_bind');
         }
@@ -2259,6 +2835,7 @@
                 addAutoSignEvent('next_file_missing_title_el', {
                     fileIndex: getFileItemIndex(targetFile)
                 }, 'error');
+                playNotificationSound('attention');
                 stopProcess({ statusText: '待签文件节点异常，请人工检查列表', statusType: 'error' });
                 return null;
             }
@@ -2285,9 +2862,43 @@
         } catch (error) {
             console.error('切换文件时出错:', error);
             if (isRunActive(runToken)) {
+                playNotificationSound('attention');
                 stopProcess({ statusText: '切换待签文件失败，请刷新页面后重试', statusType: 'error' });
             }
             return null;
+        }
+    }
+
+    function findMatchedPauseKeyword(fileElement) {
+        const keywords = getPauseKeywords();
+        if (!keywords.length || !fileElement) return null;
+        const rawTitle = (fileElement.querySelector?.(SELECTORS.fileTitle)?.textContent || '').trim();
+        if (!rawTitle) return null;
+        const lowerTitle = rawTitle.toLowerCase();
+        return keywords.find(kw => lowerTitle.includes(kw.toLowerCase())) || null;
+    }
+
+    function countPendingSignatureFiles() {
+        const list = Array.from(document.querySelectorAll(SELECTORS.fileListItem));
+        if (!list.length) return 0;
+        const pendingCount = list.filter(file => file.querySelector(SELECTORS.pendingStatus) && !isLocallySignedFile(file)).length;
+        if (pendingCount > 0) return pendingCount;
+        const hasAnyStatusBox = list.some(file => !!file.querySelector('.status-box'));
+        const hasAnyLocallySigned = list.some(file => isLocallySignedFile(file));
+        return (!hasAnyStatusBox && !hasAnyLocallySigned) ? list.length : 0;
+    }
+
+    function finishConfirmedBatch(continueStatusText) {
+        if (getRunProgress().fromSinglePage) {
+            markRunProgressCompleted();
+            playNotificationSound('complete');
+            stopProcess({
+                statusText: '本批次签章已完成',
+                statusType: 'success',
+                keepCompletedProgress: true
+            });
+        } else {
+            setStatus(continueStatusText, 'success');
         }
     }
 
@@ -2312,7 +2923,30 @@
                 return false;
             }
 
-            ensureCurrentProcessingFileBound();
+            ensureSignaturePageProgressInitialized(countPendingSignatureFiles());
+            const boundFile = ensureCurrentProcessingFileBound();
+            if (!boundFile && document.querySelectorAll(SELECTORS.fileListItem).length > 0) {
+                setStatus('当前列表已无可签文件', 'idle');
+                return false;
+            }
+            const matchedKeyword = findMatchedPauseKeyword(boundFile);
+            if (matchedKeyword) {
+                const fileIndex = getFileItemIndex(boundFile);
+                const pauseText = `第 ${fileIndex || 1} 份命中关键词「${matchedKeyword}」，已暂停等待手动签章`;
+                addAutoSignEvent('pause_keyword_matched', { matchedKeyword, fileIndex }, 'warn');
+                notifyAttention(pauseText, {
+                    showAlert: false,
+                    skipLog: true,
+                    notificationTitle: '发现需人工签章的文件'
+                });
+                stopProcess({
+                    statusText: pauseText,
+                    statusType: 'waiting',
+                    keepAttentionFlash: true,
+                    pausedByKeyword: true
+                });
+                return false;
+            }
 
             if (!(await sleepCancelable(500, runToken))) return false;
 
@@ -2365,6 +2999,7 @@
             setStatus('正在确认当前文件签名...');
             confirmDialog.click();
             markSelectedFileSignedLocally();
+            incrementRunProgressSigned();
             await waitForMessageBoxClosed(3000, runToken);
             if (!isRunActive(runToken)) return false;
 
@@ -2455,7 +3090,7 @@
                         await performReliableClick(finalBtn, runToken);
                         await waitForMessageBoxClosed(5000, runToken);
                         if (isRunActive(runToken)) {
-                            setStatus('本批次签章完成，继续检查下一批...', 'success');
+                            finishConfirmedBatch('本批次签章完成，继续检查下一批...');
                         }
                         return true;
                     }
@@ -2470,7 +3105,7 @@
                 await performReliableClick(lateFinalBtn, runToken);
                 await waitForMessageBoxClosed(5000, runToken);
                 if (isRunActive(runToken)) {
-                    setStatus('本批次签章完成，继续检查下一批...', 'success');
+                    finishConfirmedBatch('本批次签章完成，继续检查下一批...');
                 }
                 return true;
             }
@@ -2482,9 +3117,54 @@
         }
     }
 
+    async function finalizeSignatureBatch(runToken) {
+        setStatus('没有检测到待签文件，正在处理完成确认...');
+        const finalConfirmButton = await waitForMessageBoxButtonByText(['确定', '确认'], 2500, runToken);
+        if (!isRunActive(runToken)) return;
+        if (finalConfirmButton) {
+            setStatus('正在确认本批次签章完成...');
+            finalConfirmButton.click();
+            await waitForMessageBoxClosed(5000, runToken);
+            if (isRunActive(runToken)) {
+                finishConfirmedBatch('本批次签章已完成');
+            }
+            return;
+        }
+
+        setStatus('正在复查待签文件列表...');
+        const ok = await runDetectionFlow(runToken);
+        if (!isRunActive(runToken)) return;
+        if (!ok) {
+            notifyAttention('签章检测遍历完成，仍未出现完成确认弹窗，请人工检查可能被跳过的文件');
+            stopProcess({
+                statusText: '复查后未出现完成弹窗，请人工检查页面状态',
+                statusType: 'error',
+                keepAttentionFlash: true
+            });
+        }
+    }
+
     async function handleSignaturePage(runToken = activeRunToken) {
         try {
             setStatus('正在等待画布和签名模块加载...');
+
+            const initialFiles = Array.from(document.querySelectorAll(SELECTORS.fileListItem));
+            if (initialFiles.length > 0) {
+                // 全表已无待签文件（如刚手签完本批最后一份敏感文件后点击运行），直接走完成收尾，绝不误入 signProcess
+                if (countPendingSignatureFiles() === 0) {
+                    await finalizeSignatureBatch(runToken);
+                    return;
+                }
+                // 若刚手签完一份文件且列表焦点仍停留在已签项上，先自动切到下一份待签文件
+                const selectedFile = initialFiles.find(file => isFileItemSelected(file));
+                if (
+                    selectedFile &&
+                    (!selectedFile.querySelector(SELECTORS.pendingStatus) || isLocallySignedFile(selectedFile))
+                ) {
+                    const switched = await clickNextFile(runToken);
+                    if (!isRunActive(runToken) || switched === null) return;
+                }
+            }
 
             while (isRunActive(runToken)) {
                 setStatus('正在执行签名操作...');
@@ -2528,35 +3208,13 @@
                     return;
                 }
 
-                setStatus('没有检测到待签文件，正在处理完成确认...');
-                const finalConfirmButton = await waitForMessageBoxButtonByText(['确定', '确认'], 2500, runToken);
-                if (!isRunActive(runToken)) return;
-                if (finalConfirmButton) {
-                    setStatus('正在确认本批次签章完成...');
-                    finalConfirmButton.click();
-                    await waitForMessageBoxClosed(5000, runToken);
-                    if (isRunActive(runToken)) {
-                        setStatus('本批次签章已完成', 'success');
-                    }
-                    return;
-                }
-
-                setStatus('正在复查待签文件列表...');
-                const ok = await runDetectionFlow(runToken);
-                if (!isRunActive(runToken)) return;
-                if (!ok) {
-                    notifyAttention('签章检测遍历完成，仍未出现完成确认弹窗，请人工检查可能被跳过的文件');
-                    stopProcess({
-                        statusText: '复查后未出现完成弹窗，请人工检查页面状态',
-                        statusType: 'error',
-                        keepAttentionFlash: true
-                    });
-                }
+                await finalizeSignatureBatch(runToken);
                 return;
             }
         } catch (error) {
             console.error('签名页面处理出错:', error);
             if (isRunActive(runToken)) {
+                playNotificationSound('attention');
                 stopProcess({ statusText: '签名页面处理失败，请刷新页面后重试', statusType: 'error' });
             }
         }
@@ -2637,10 +3295,24 @@
         }
 
         stopAttentionFlash();
+        clearSignPositionPreview();
+        const prevProgress = getRunProgress();
         const wasAlreadyRunning = !forceFromManualStart && isAutoSignRunningState();
-        if (!wasAlreadyRunning) {
+        const isResumingKeywordPause =
+            forceFromManualStart &&
+            getPageType() === 'signature' &&
+            prevProgress.pausedByKeyword &&
+            !prevProgress.completed;
+
+        if (isResumingKeywordPause) {
+            currentProcessingFile = null;
+            resumeRunProgressAfterKeywordPause(countPendingSignatureFiles());
+        } else if (!wasAlreadyRunning) {
             resetBatchSubmitted();
             clearLocalSignedFileMarkers();
+            resetRunProgressForNewRun();
+        } else {
+            renderRunProgressBadge();
         }
 
         const selectedPosition = getSignPositionMode();
@@ -2684,6 +3356,8 @@
         const statusText = opts.statusText || '已停止';
         const statusType = opts.statusType || 'idle';
         const keepAttentionFlash = opts.keepAttentionFlash === true;
+        const keepCompletedProgress = opts.keepCompletedProgress === true;
+        const pausedByKeyword = opts.pausedByKeyword === true;
 
         activeRunToken += 1;
         processStarted = false;
@@ -2692,15 +3366,25 @@
         addAutoSignEvent('stop_process', {
             syncGm,
             statusType,
+            pausedByKeyword,
             batchSubmitted: hasSubmittedBatchOnce()
         }, statusType === 'error' ? 'error' : 'warn');
 
         releaseWakeLock();
+        clearSignPositionPreview();
         if (!keepAttentionFlash) {
             stopAttentionFlash();
         }
+        if (!keepCompletedProgress && syncGm) {
+            markRunProgressStopped(pausedByKeyword);
+        } else {
+            renderRunProgressBadge();
+        }
         resetSignEntryClickedFlags();
-        resetBatchSubmitted();
+        const preserveBatchFlag = pausedByKeyword || getRunProgress().pausedByKeyword;
+        if (!preserveBatchFlag) {
+            resetBatchSubmitted();
+        }
         setStatus(statusText, statusType);
         updateRunningState(false, syncGm, AUTO_SIGN_STATES.STOPPED);
     }
@@ -2779,6 +3463,10 @@
                 GM_addValueChangeListener(AUTO_SIGN_STATE_KEY, (name, oldVal, newVal, remote) => {
                     handleRemoteStateChange(newVal, remote);
                 });
+                GM_addValueChangeListener(RUN_PROGRESS_KEY, (name, oldVal, newVal, remote) => {
+                    if (remote === false || !isSupportedAutoSignPage()) return;
+                    renderRunProgressBadge(newVal);
+                });
             }
         } catch (e) {
             console.warn('GM_addValueChangeListener failed:', e);
@@ -2825,6 +3513,24 @@
             setQueryIntervalSeconds,
             getNextFileTimeoutMinutes,
             setNextFileTimeoutMinutes,
+            parsePauseKeywords,
+            getPauseKeywords,
+            setPauseKeywords,
+            isSoundEnabled,
+            setSoundEnabled,
+            getRunProgress,
+            resetRunProgressForNewRun,
+            syncBatchProgressTotal,
+            recordBatchSubmittedProgress,
+            ensureSignaturePageProgressInitialized,
+            incrementRunProgressSigned,
+            markRunProgressCompleted,
+            formatRunProgressText,
+            formatRunProgressTitle,
+            findMatchedPauseKeyword,
+            playNotificationSound,
+            showSignPositionPreview,
+            clearSignPositionPreview,
             getAutoSignState,
             setAutoSignState,
             getPageType,

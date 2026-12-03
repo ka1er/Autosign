@@ -15,6 +15,7 @@ function createRuntime(options = {}) {
     const createdBlobs = [];
     const activeIntervals = new Set();
     const activeTimeouts = new Set();
+    const soundEvents = [];
     let wakeLockRequests = 0;
     let wakeLockReleases = 0;
 
@@ -60,6 +61,46 @@ function createRuntime(options = {}) {
 
     const window = {
         location: { href: options.url || 'https://cpms.hq.cmcc/pageseal/signature?id=1' },
+        innerWidth: options.innerWidth || 1280,
+        innerHeight: options.innerHeight || 800,
+        AudioContext: options.audioContextImpl === null
+            ? undefined
+            : (options.audioContextImpl || class FakeAudioContext {
+                constructor() {
+                    this.currentTime = 0;
+                    this.state = options.initialAudioState || 'running';
+                    this.destination = {};
+                    this._freqs = [];
+                    soundEvents.push({ closed: false, resumed: false, freqs: this._freqs });
+                    this._record = soundEvents[soundEvents.length - 1];
+                }
+                resume() {
+                    this._record.resumed = true;
+                    this.state = 'running';
+                    return Promise.resolve();
+                }
+                createOscillator() {
+                    const rec = this._record;
+                    if (options.throwOnOscillator) throw new Error('AudioContext oscillator failed');
+                    return {
+                        type: 'sine',
+                        frequency: { setValueAtTime: freq => rec.freqs.push(freq) },
+                        connect() {},
+                        start() {},
+                        stop() {}
+                    };
+                }
+                createGain() {
+                    return {
+                        gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+                        connect() {}
+                    };
+                }
+                close() {
+                    this._record.closed = true;
+                    return Promise.resolve();
+                }
+            }),
         addEventListener(type, fn) {
             if (!winListeners.has(type)) winListeners.set(type, new Set());
             winListeners.get(type).add(fn);
@@ -209,6 +250,7 @@ function createRuntime(options = {}) {
         winListeners,
         alerts,
         createdBlobs,
+        soundEvents,
         emitRemoteGmChange(key, newVal) {
             const oldVal = gmStore.get(key);
             gmStore.set(key, newVal);
