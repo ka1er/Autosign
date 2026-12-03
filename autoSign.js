@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PMS系统自动签章助手
 // @namespace    http://tampermonkey.net/
-// @version      1.2.0-beta.1
+// @version      1.2.0
 // @updateURL    https://github.com/ka1er/Autosign/releases/latest/download/autoSign.js
 // @downloadURL  https://github.com/ka1er/Autosign/releases/latest/download/autoSign.js
 // @description  PMS系统签章自动化助手 - 支持待办进入、批量签章、九宫格/随机签章位置与稳定切页流程

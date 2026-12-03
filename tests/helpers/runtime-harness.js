@@ -4,6 +4,7 @@ const vm = require('vm');
 const { createFakeElement } = require('./fake-dom');
 
 const AUTO_SIGN_SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'autoSign.js'), 'utf8');
+const AUTO_SIGN_VERSION = (AUTO_SIGN_SOURCE.match(/\/\/ @version\s+(\S+)/) || [])[1] || 'unknown';
 
 function createRuntime(options = {}) {
     const gmStore = new Map(Object.entries(options.initialGm || {}));
@@ -213,7 +214,7 @@ function createRuntime(options = {}) {
             activeIntervals.delete(id);
             clearInterval(id);
         },
-        GM_info: { script: { version: options.scriptVersion || '1.2.0-beta.1' } },
+        GM_info: { script: { version: options.scriptVersion || AUTO_SIGN_VERSION } },
         GM_getValue(key, fallback) {
             return gmStore.has(key) ? gmStore.get(key) : fallback;
         },

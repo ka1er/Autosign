@@ -4,18 +4,18 @@
 
 # PMS 系统自动签章助手（Autosign）
 
-> **当前稳定版**：`v1.1.10`（Release `Latest`）｜**当前测试版**：`v1.2.0-beta.1`（Release `Pre-release`，含实验性 AI 定位归档）｜**版本规则**：见 [RELEASING.md](./RELEASING.md)
+> **当前稳定版**：`v1.2.0`（Release `Latest`）｜**实验测试归档**：`v1.2.0-beta.1`（Release `Pre-release`，含实验性表格锚点与 AI 视觉定位）｜**版本规则**：见 [RELEASING.md](./RELEASING.md)
 
 **Autosign** 是面向桌面端浏览器（Edge / Chrome）的 PMS 电子签章 Tampermonkey 用户脚本，专注把 **待办进入 → 批量勾选 → 依次切文 → 九宫格/随机落章确认** 做成稳定、清爽、零多余权限的日常工具。
 
-![Autosign v1.1.9 使用说明](https://github.com/ka1er/Autosign/releases/download/v1.1.9/autosign-v1.1.9-guide.png)
+![Autosign v1.2.0 使用说明](https://github.com/ka1er/Autosign/releases/download/v1.2.0/autosign-v1.2.0-guide.png)
 
 ## 版本与获取
 
 | 通道 | 当前版本 | 适用人群 | 获取方式 |
 | :--- | :--- | :--- | :--- |
-| **稳定版（推荐）** | `v1.1.10` | 日常使用 / 分享给同事 | 前往 [GitHub Releases (`Latest`)](https://github.com/ka1er/Autosign/releases/latest) 下载带绿色 `Latest` 标识的正式附件 |
-| **当前主干（`main`）** | 精简稳定重构中 | 抢先体验最新可靠性加固、进度小胶囊、2s 落点预览与弹窗拦截诊断 | 直接查看或安装 [main raw (`autoSign.js`)](https://raw.githubusercontent.com/ka1er/Autosign/main/autoSign.js)（自动更新通道固定跟随正式版 `Latest`） |
+| **稳定版（推荐）** | `v1.2.0` | 日常使用 / 分享给同事 | 前往 [GitHub Releases (`Latest`)](https://github.com/ka1er/Autosign/releases/latest) 下载带绿色 `Latest` 标识的正式附件（自动更新通道固定跟随正式版 `Latest`） |
+| **开发主干（`main`）** | 跟随 `v1.2.0` 与后续未发布微调 | 查看最新源码或抢先验证小修 | 直接查看或安装 [main raw (`autoSign.js`)](https://raw.githubusercontent.com/ka1er/Autosign/main/autoSign.js) |
 | **实验归档（Beta 序列）** | `v1.2.0-beta.1` | 需试用表格锚点或内网 AI 视觉定位 | 前往对应 [Pre-release](https://github.com/ka1er/Autosign/releases/tag/v1.2.0-beta.1) 获取，不纳入日常主线 |
 
 > 仓库统一维护单主干 `main`，不再保留长期 `beta` 分支；所有正式版与实验测试版均通过 GitHub Releases 和不可变 tag 永久冻结保存。

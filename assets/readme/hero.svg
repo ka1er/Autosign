@@ -43,7 +43,7 @@
     <!-- Metadata Pills -->
     <g id="meta-pills">
       <rect x="56" y="308" width="154" height="36" rx="8" fill="#EEF5FF" stroke="#8DB9F2" stroke-width="1.2"/>
-      <text x="133" y="332" text-anchor="middle" font-size="16" font-weight="600" fill="#124894">稳定版 v1.1.10</text>
+      <text x="133" y="332" text-anchor="middle" font-size="16" font-weight="600" fill="#124894">稳定版 v1.2.0</text>
 
       <rect x="222" y="308" width="166" height="36" rx="8" fill="#FDF1EE" stroke="#E7A49A" stroke-width="1.2"/>
       <text x="305" y="332" text-anchor="middle" font-size="16" font-weight="600" fill="#A93221">纯净桌面主线</text>
