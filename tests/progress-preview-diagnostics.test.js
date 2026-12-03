@@ -133,11 +133,12 @@ test('selecting a 3x3 sign position shows a 2s dashed preview overlay, clamps to
         const topLeftBtn = rt.document.querySelector('button[data-auto-sign-position-option][data-value="top-left"]');
         const randomBtn = rt.document.querySelector('button[data-auto-sign-position-option][data-value="random"]');
 
-        // bottom-right y=670 exceeds innerHeight(600)-44=556 => clamped to 556px
+        // bottom-right y=670 exceeds innerHeight(600)-44=556 => clamped to 556px and flips label above box
         bottomRightBtn.click();
         let previews = rt.document.querySelectorAll('div[data-auto-sign-pos-preview]');
         assert.equal(previews.length, 1);
         assert.equal(previews[0].textContent, '预计落点：右下');
+        assert.equal(previews[0].getAttribute('data-label-pos'), 'top');
         assert.equal(previews[0].style.left, '480px');
         assert.equal(previews[0].style.top, '556px');
 
@@ -145,6 +146,7 @@ test('selecting a 3x3 sign position shows a 2s dashed preview overlay, clamps to
         previews = rt.document.querySelectorAll('div[data-auto-sign-pos-preview]');
         assert.equal(previews.length, 1);
         assert.equal(previews[0].textContent, '预计落点：左上');
+        assert.equal(previews[0].getAttribute('data-label-pos'), null);
         assert.equal(previews[0].style.left, '120px');
         assert.equal(previews[0].style.top, '130px');
 
@@ -189,7 +191,7 @@ test('batch popup-blocked diagnosis fires when batch tab stays visible with no p
 
         const statusBadge = rt.document.querySelector('span[data-auto-sign-status]');
         assert.equal(statusBadge.getAttribute('data-auto-sign-status-type'), 'waiting');
-        assert.equal(statusBadge.textContent.includes('疑似浏览器拦截了签字弹窗'), true);
+        assert.equal(statusBadge.textContent.includes('签字弹窗被拦截'), true);
 
         // Export logs twice to verify quick-triage header is preserved and URL stays redacted
         rt.api.exportAutoSignLogs();
@@ -198,10 +200,10 @@ test('batch popup-blocked diagnosis fires when batch tab stays visible with no p
 
         const logText = rt.createdBlobs[1].textContent;
         assert.equal(logText.includes('=== 快速排查摘要 ==='), true);
-        assert.equal(logText.includes('当前步骤：疑似浏览器拦截了签字弹窗'), true);
+        assert.equal(logText.includes('当前步骤：签字弹窗被拦截'), true);
         assert.equal(logText.includes('本轮进度：已签 0/25（初始总数 25 份）'), true);
         assert.equal(logText.includes('弹窗拦截诊断：疑似被浏览器拦截签字弹窗'), true);
-        assert.equal(logText.includes('最近异常/警告：[warn] batch_popup_possibly_blocked：疑似浏览器拦截了签字弹窗'), true);
+        assert.equal(logText.includes('最近异常/警告：[warn] batch_popup_possibly_blocked：签字弹窗被拦截'), true);
         assert.equal(logText.includes('secret123'), false);
         assert.equal(logText.includes('tk999'), false);
     } finally {

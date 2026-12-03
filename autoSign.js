@@ -40,7 +40,7 @@
     const BATCH_POPUP_BLOCKED_TIMEOUT_MS = 8000;
     const ENTRY_FLOW_READY_TIMEOUT_MS = 120000;
     const PROCESS_BUTTON_WAIT_TIMEOUT_MS = 120000;
-    const POPUP_BLOCKED_GUIDANCE = '疑似浏览器拦截了签字弹窗，请点击地址栏右侧弹窗拦截图标选“始终允许”后重试';
+    const POPUP_BLOCKED_GUIDANCE = '签字弹窗被拦截：请在地址栏右侧选“始终允许”后重试';
 
     const AUTO_SIGN_STATES = Object.freeze({
         IDLE: 'idle',
@@ -165,7 +165,7 @@
     flex-wrap: wrap;
     gap: var(--as-space-2);
     max-width: calc(100% - var(--as-space-4));
-    padding: var(--as-space-1) var(--as-space-2);
+    padding: var(--as-space-1);
     background-color: var(--as-surface);
     border: 1px solid var(--as-border);
     border-radius: var(--as-radius-lg);
@@ -222,15 +222,15 @@
     border-color: var(--as-border-control);
     color: var(--as-ink);
 }
+[data-theme="autosign"] .as-btn--secondary[data-running="true"] {
+    background-color: var(--as-surface-subtle);
+    border-color: var(--as-border-control);
+    color: var(--as-ink);
+}
 [data-theme="autosign"] .as-btn--secondary[data-open="true"] {
     background-color: var(--as-primary-soft);
     border-color: var(--as-primary-border);
     color: var(--as-primary-soft-ink);
-}
-[data-theme="autosign"] .as-btn--secondary[data-running="true"] {
-    background-color: var(--as-surface-subtle);
-    border-color: var(--as-border);
-    color: var(--as-ink-muted);
 }
 [data-theme="autosign"] .as-btn--soft {
     background-color: var(--as-primary-soft);
@@ -252,9 +252,12 @@
     color: var(--as-primary-soft-ink);
     font-weight: 600;
 }
+[data-theme="autosign"] .as-btn--choice[data-active="true"]:disabled {
+    opacity: 0.88;
+}
 [data-theme="autosign"] .as-btn--stepper {
-    width: 44px;
-    min-height: 32px;
+    width: 32px;
+    min-height: 30px;
     padding: 0;
     font-size: 14px;
     font-weight: 700;
@@ -278,8 +281,10 @@
         color: var(--as-ink);
     }
     [data-theme="autosign"] .as-btn--soft:hover:not(:disabled),
+    [data-theme="autosign"] .as-btn--secondary[data-open="true"]:hover:not(:disabled),
     [data-theme="autosign"] .as-btn--choice[data-active="true"]:hover:not(:disabled) {
         background-color: var(--as-primary-soft-hover);
+        color: var(--as-primary-soft-ink);
     }
 }
 [data-theme="autosign"] .as-close-btn {
@@ -324,17 +329,23 @@
     align-items: center;
     gap: var(--as-space-2);
     min-height: 32px;
-    max-width: 420px;
+    max-width: 440px;
     min-width: 0;
     padding: var(--as-space-1) var(--as-space-3);
     border: 1px solid var(--as-idle-border);
-    border-radius: var(--as-radius-pill);
+    border-radius: 16px;
     background-color: var(--as-idle-soft);
     color: var(--as-idle-ink);
     font-size: 12px;
     font-weight: 600;
     line-height: 1.4;
     white-space: normal;
+}
+@media (max-width: 960px) {
+    [data-theme="autosign"] .as-status {
+        max-width: min(300px, 100%);
+        border-radius: var(--as-radius-lg);
+    }
 }
 [data-theme="autosign"] .as-status-dot {
     width: 8px;
@@ -431,24 +442,32 @@
     color: var(--as-ink);
     margin-bottom: var(--as-space-2);
 }
+[data-theme="autosign"] .as-section-title--inline {
+    margin-bottom: 0;
+}
 [data-theme="autosign"] .as-grid-3 {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--as-space-2);
 }
-[data-theme="autosign"] .as-stepper-row {
+[data-theme="autosign"] .as-stepper-head {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: space-between;
     gap: var(--as-space-2);
-    width: 100%;
+}
+[data-theme="autosign"] .as-stepper-row {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--as-space-1);
+    flex: 0 0 auto;
 }
 [data-theme="autosign"] .as-stepper-value {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 96px;
-    height: 32px;
+    min-width: 68px;
+    height: 30px;
     padding: 0 var(--as-space-2);
     border: 1px solid var(--as-border);
     border-radius: var(--as-radius-sm);
@@ -464,36 +483,35 @@
 [data-theme="autosign"] .as-help {
     margin-top: var(--as-space-2);
     font-size: 12px;
-    line-height: 1.5;
+    line-height: 1.45;
     color: var(--as-ink-muted);
 }
 [data-theme="autosign"] .as-running-hint {
-    margin: 0 var(--as-space-4) var(--as-space-3);
+    margin: var(--as-space-2) var(--as-space-4);
     padding: var(--as-space-2) var(--as-space-3);
+    border: 1px solid var(--as-warning-border);
     border-radius: var(--as-radius-sm);
     background-color: var(--as-warning-soft);
     color: var(--as-warning-soft-ink);
     font-size: 12px;
-    line-height: 1.5;
+    line-height: 1.45;
+}
+[data-theme="autosign"] .as-running-hint[data-visible="true"] + .as-section--first {
+    border-top: 1px solid var(--as-border);
 }
 [data-theme="autosign"] .as-progress-pill {
     display: inline-flex;
     align-items: center;
     min-height: 32px;
     padding: 0 var(--as-space-3);
-    border: 1px solid var(--as-idle-border);
+    border: 1px solid var(--as-border);
     border-radius: var(--as-radius-pill);
-    background-color: var(--as-idle-soft);
-    color: var(--as-idle-ink);
+    background-color: var(--as-surface-subtle);
+    color: var(--as-ink);
     font-size: 12px;
     font-weight: 700;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
-}
-[data-theme="autosign"] .as-progress-pill[data-progress-state="active"] {
-    background-color: var(--as-primary-soft);
-    border-color: var(--as-primary-border);
-    color: var(--as-primary-soft-ink);
 }
 [data-theme="autosign"] .as-progress-pill[data-progress-state="completed"] {
     background-color: var(--as-success-soft);
@@ -511,7 +529,8 @@
     user-select: none;
 }
 [data-theme="autosign"] .as-checkbox-label:has(.as-checkbox:disabled) {
-    opacity: 0.55;
+    color: var(--as-ink-muted);
+    opacity: 0.85;
     cursor: not-allowed;
 }
 [data-theme="autosign"] .as-checkbox {
@@ -526,7 +545,6 @@
     outline-offset: 2px;
 }
 [data-theme="autosign"] .as-checkbox:disabled {
-    opacity: 0.55;
     cursor: not-allowed;
 }
 [data-theme="autosign"].as-pos-preview {
@@ -553,7 +571,7 @@
     width: 8px;
     height: 8px;
     border-radius: var(--as-radius-pill);
-    background-color: var(--as-danger);
+    background-color: var(--as-primary);
     transform: translate(-50%, -50%);
 }
 [data-theme="autosign"] .as-pos-preview-label {
@@ -570,6 +588,10 @@
     font-weight: 700;
     white-space: nowrap;
     box-shadow: var(--as-shadow-dock);
+}
+[data-theme="autosign"].as-pos-preview[data-label-pos="top"] .as-pos-preview-label {
+    top: auto;
+    bottom: calc(100% + var(--as-space-1));
 }
 @media (prefers-reduced-motion: reduce) {
     [data-theme="autosign"] .as-btn,
@@ -1563,6 +1585,9 @@
         preview.setAttribute('data-auto-sign-pos-preview', 'true');
         preview.setAttribute('data-theme', 'autosign');
         preview.setAttribute('aria-hidden', 'true');
+        if (effectiveMode.startsWith('bottom-') || clampedY > vpH - 92) {
+            preview.setAttribute('data-label-pos', 'top');
+        }
         preview.className = 'as-pos-preview';
         preview.style.left = `${clampedX}px`;
         preview.style.top = `${clampedY}px`;
@@ -1692,6 +1717,7 @@
         });
         if (disabledHint) {
             disabledHint.style.display = running ? 'block' : 'none';
+            disabledHint.setAttribute('data-visible', running ? 'true' : 'false');
         }
     }
 
@@ -1756,8 +1782,11 @@
         const section = document.createElement('div');
         section.className = 'as-section';
 
+        const head = document.createElement('div');
+        head.className = 'as-stepper-head';
+
         const label = document.createElement('div');
-        label.className = 'as-section-title';
+        label.className = 'as-section-title as-section-title--inline';
         label.textContent = title;
 
         const row = document.createElement('div');
@@ -1801,8 +1830,9 @@
         help.className = 'as-help';
         help.textContent = helpText;
 
-        section.appendChild(label);
-        section.appendChild(row);
+        head.appendChild(label);
+        head.appendChild(row);
+        section.appendChild(head);
         section.appendChild(help);
         return section;
     }
@@ -1871,7 +1901,7 @@
                 setSignPositionMode(option.value);
                 updateSignPositionButtons();
                 showSignPositionPreview(option.value);
-                setStatus(`已选择签字位置：${option.label}`, 'idle');
+                setStatus(`签字位置：${option.label}`, 'idle');
             };
             return item;
         };
@@ -1906,7 +1936,7 @@
 
         const timeoutSection = createStepperSection({
             title: '文件加载超时',
-            helpText: '切换下一个文件后，等待画布和签名模块加载的最长时间；网速慢可适当调大。',
+            helpText: '切文件后等待画布与签章加载上限。',
             decreaseAttr: 'data-auto-sign-next-file-timeout-decrease',
             valueAttr: 'data-auto-sign-next-file-timeout-value',
             increaseAttr: 'data-auto-sign-next-file-timeout-increase',
@@ -1958,7 +1988,7 @@
         exportLogButton.onclick = exportAutoSignLogs;
         const feedbackHelp = document.createElement('div');
         feedbackHelp.className = 'as-help';
-        feedbackHelp.textContent = '遇到异常时导出排障日志（含顶部问题摘要，自动隐藏敏感链接参数，不含业务文件名）。';
+        feedbackHelp.textContent = '导出脱敏排障日志（自动隐藏链接参数与文件名）。';
         feedbackSection.appendChild(feedbackLabel);
         feedbackSection.appendChild(exportLogButton);
         feedbackSection.appendChild(feedbackHelp);
@@ -1969,12 +1999,12 @@
         disabledHint.textContent = '运行中请先停止再修改配置（仍可导出日志）';
 
         panel.appendChild(header);
+        panel.appendChild(disabledHint);
         panel.appendChild(positionSection);
         panel.appendChild(querySection);
         panel.appendChild(timeoutSection);
         panel.appendChild(soundSection);
         panel.appendChild(feedbackSection);
-        panel.appendChild(disabledHint);
         document.body.appendChild(panel);
 
         const settingsButton = document.querySelector('button[data-auto-sign-settings]');
